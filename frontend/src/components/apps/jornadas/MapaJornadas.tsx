@@ -23,7 +23,6 @@ import {
 const COLOR = {
   recorrido: '#0E7490', // turquesa — tramo caminado con evidencia GPS
   punto: '#0891B2',     // turquesa claro — cada punto registrado
-  estimado: '#6366F1',  // violeta azulado — recorrido estimado por calles
   inicio: '#16A34A',    // verde — inicio de jornada
   fin: '#DC2626',       // rojo — fin de jornada
   reciente: '#0891B2',  // turquesa — última ubicación recibida
@@ -82,7 +81,6 @@ const MAX_ZOOM_SATELITE = 17;
 const MAX_ZOOM_CALLE = 21;
 
 type CapaMapa = 'calle' | 'satelite';
-type ModoRecorrido = 'reales' | 'estimado';
 
 const CAPAS: Record<CapaMapa, { url: string; attribution: string }> = {
   calle: {
@@ -145,7 +143,6 @@ export default function MapaJornadas({
   alto?: number;
 }) {
   const [capa, setCapa] = useState<CapaMapa>('calle');
-  const [modo, setModo] = useState<ModoRecorrido>('reales');
 
   const puntosRecorrido = recorrido?.puntos ?? [];
   const jornadaSeleccionada = recorrido?.jornada ?? null;
@@ -195,7 +192,6 @@ export default function MapaJornadas({
   const huecosTiempo = procesado.huecos.filter((h) => h.razon === 'tiempo');
   const nPuntosGps = intermedios.length;
   const nDescartes = procesado.descartados.length + procesado.imprecisos.length;
-  const atenuar = modo === 'estimado';
 
   const centro: [number, number] =
     jornadaSeleccionada
@@ -216,7 +212,6 @@ export default function MapaJornadas({
         { color: COLOR.recorrido, texto: `Recorrido · ${distanciaTexto}`, linea: true },
         ...(huecosTiempo.length > 0 ? [{ color: COLOR.sinDatos, texto: 'Tramo sin datos', linea: true }] : []),
         ...(nDescartes > 0 ? [{ color: COLOR.sinDatos, texto: 'Punto descartado' }] : []),
-        ...(modo === 'estimado' ? [{ color: COLOR.estimado, texto: 'Recorrido estimado (pendiente)', linea: true }] : []),
       ]
     : [{ color: COLOR.reciente, texto: 'Ubicación reciente' }];
 
@@ -296,43 +291,6 @@ export default function MapaJornadas({
           ] as const}
         />
 
-        {/* Selector de modo: solo tiene sentido viendo un recorrido. */}
-        {jornadaSeleccionada && (
-          <div className="absolute right-3 top-14 z-[1000] flex overflow-hidden rounded-xl border border-ld bg-card/95 shadow-md backdrop-blur-sm">
-            {([
-              { valor: 'reales' as const, etiqueta: 'Puntos GPS' },
-              { valor: 'estimado' as const, etiqueta: 'Por calles' },
-            ]).map((o) => (
-              <button
-                key={o.valor}
-                type="button"
-                onClick={() => setModo(o.valor)}
-                aria-pressed={modo === o.valor}
-                className={`transition-ui px-3 py-1.5 text-xs font-semibold ${
-                  modo === o.valor
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-lightprimary hover:text-primary-text'
-                }`}
-              >
-                {o.etiqueta}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* En modo "Por calles" la reconstrucción real exige un servicio de map
-            matching (OSRM), que todavía no está activado. Para no mostrar un
-            trazo estimado como si fuera comprobado, se avisa y se dejan los
-            puntos GPS reales como referencia. */}
-        {jornadaSeleccionada && modo === 'estimado' && (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-[1000] w-[min(92%,420px)] -translate-x-1/2 rounded-xl border border-ld bg-card/95 px-3.5 py-2.5 text-center shadow-md backdrop-blur-sm">
-            <p className="text-xs font-semibold text-foreground">Recorrido estimado por calles</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Requiere activar el servicio de rutas (OSRM), pendiente de aprobación. Debajo se muestran los puntos GPS reales como referencia.
-            </p>
-          </div>
-        )}
-
         <MapContainer
           center={centro}
           zoom={zoom}
@@ -387,7 +345,7 @@ export default function MapaJornadas({
                 <Polyline
                   key={`seg-${idx}`}
                   positions={seg.map((p) => [p.lat, p.lng] as [number, number])}
-                  pathOptions={{ color: COLOR.recorrido, weight: 5, opacity: atenuar ? 0.35 : 0.9 }}
+                  pathOptions={{ color: COLOR.recorrido, weight: 5, opacity: 0.9 }}
                 />
               ))}
 
@@ -414,8 +372,8 @@ export default function MapaJornadas({
                     pathOptions={{
                       color: COLOR.punto,
                       fillColor: COLOR.punto,
-                      fillOpacity: atenuar ? 0.4 : 1,
-                      opacity: atenuar ? 0.4 : 1,
+                      fillOpacity: 1,
+                      opacity: 1,
                       weight: 1,
                     }}
                   >
