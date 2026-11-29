@@ -67,6 +67,23 @@ let sock = null
 // Evita que dos reconexiones a la vez levanten dos sockets contra WhatsApp.
 let arrancando = false
 
+// Red de seguridad contra caídas del proceso.
+//
+// Baileys lanza errores desde sus tareas internas asíncronas que NO pasan por
+// connection.update. El más común: "Connection Closed" (código 428) cuando pide
+// un reintento de descifrado (los "Bad MAC") justo mientras el socket se está
+// cerrando. Sin esto, ese error sube como excepción/rechazo sin capturar y MATA
+// el proceso entero: Docker reinicia el contenedor, se pierde la sesión y toca
+// re-escanear el QR —exactamente el bucle que se vio en producción—. Con esto se
+// registra y el bot sigue vivo; la reconexión normal (connection.update 'close')
+// se encarga de volver a levantar el socket cuando haga falta.
+process.on('unhandledRejection', (err) => {
+  console.warn('Promesa sin capturar (ignorada, el bot sigue):', err?.message || err)
+})
+process.on('uncaughtException', (err) => {
+  console.warn('Excepción no capturada (ignorada, el bot sigue):', err?.message || err)
+})
+
 /** Borra la sesión guardada. Se usa solo cuando WhatsApp dice que la sesión
  *  ya no vale (cerraron sesión desde el celular, o caducó): conservarla
  *  dejaría al bot reintentando para siempre con credenciales muertas, sin
