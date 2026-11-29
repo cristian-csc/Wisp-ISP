@@ -2166,18 +2166,26 @@ def get_calendario_pagos(
 
     pagos_dict = {p.mes_pagado: p.estado for p in pagos}
     calendario = []
-    instalacion = cliente.fecha_instalacion.replace(day=1) if cliente.fecha_instalacion else None
+    # El mes de la activación es cortesía (solo días sueltos, no se cobra): el
+    # primer mes que aplica es el del PRIMER VENCIMIENTO, no el de instalación.
+    # Antes se tomaba el mes de instalación y por eso un cliente instalado a
+    # fin de mes veía ese mes como "pendiente" aunque nunca se le iba a cobrar.
+    base = cliente.fecha_ultima_activacion or cliente.fecha_instalacion
+    primer_pagable = primer_vencimiento(base).replace(day=1) if base else None
 
     for mes in range(1, 13):
         mes_str = f"{anio}-{mes:02d}"
         mes_date = date(anio, mes, 1)
 
-        if instalacion and mes_date < instalacion:
+        if primer_pagable and mes_date < primer_pagable:
             estado = "no_aplica"
+        elif mes_str in pagos_dict:
+            # Un mes pagado se muestra pagado aunque sea futuro (adelanto). El
+            # chequeo de "futuro" va DESPUÉS, no antes, para no esconder un pago
+            # hecho por adelantado mostrándolo como "próximo".
+            estado = pagos_dict[mes_str].value if hasattr(pagos_dict[mes_str], 'value') else str(pagos_dict[mes_str])
         elif mes_date > hoy.replace(day=1):
             estado = "futuro"
-        elif mes_str in pagos_dict:
-            estado = pagos_dict[mes_str].value if hasattr(pagos_dict[mes_str], 'value') else str(pagos_dict[mes_str])
         else:
             estado = "vencido" if mes_date < hoy.replace(day=1) else "pendiente"
 

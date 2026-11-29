@@ -63,14 +63,17 @@ def primer_vencimiento(activacion: date) -> date:
     dijeron. Con "el mismo día del mes siguiente" la fecha es la misma
     siempre.
 
-    Para quien se activa del 26 en adelante, el primer vencimiento es el 1 del
-    mes **subsiguiente**: los días que van de su activación al 1 más próximo
-    son los que se le regalan, y a partir de ahí paga meses completos.
+    El mes de la activación es cortesía: solo se regalan los días sueltos que
+    van desde que se activó hasta su primer día de pago. El primer mes que
+    paga es el siguiente —el mismo día, un mes después—.
+
+    Para quien se activa del 26 en adelante el día de pago pasa al 1, así que
+    su primer vencimiento es el 1 del mes siguiente: se le regalan solo esos
+    pocos días de fin de mes, no un mes entero. (Antes se le regalaba también
+    el mes siguiente completo —vencía el 1 del mes subsiguiente—; se corrigió
+    con el dueño para que fin de mes reciba la misma cortesía que el resto.)
     """
-    dia = dia_de_pago(activacion)
-    if activacion.day <= ULTIMO_DIA_DE_CICLO:
-        return sumar_meses(activacion, 1, dia)
-    return sumar_meses(activacion, 2, dia)
+    return sumar_meses(activacion, 1, dia_de_pago(activacion))
 
 
 def proximo_vencimiento(vencimiento_actual: date, dia: int) -> date:
