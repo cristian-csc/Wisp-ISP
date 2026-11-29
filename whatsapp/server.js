@@ -169,7 +169,7 @@ async function iniciar() {
         isConnected = true
         qrDataUrl = null
         connectedPhone = (sock.user?.id || '').split(':')[0] || 'activo'
-        console.log('WhatsApp conectado ✓')
+        console.log(`WhatsApp conectado ✓ (${connectedPhone})`)
       }
 
       if (connection === 'close') {
@@ -178,20 +178,36 @@ async function iniciar() {
         arrancando = false
 
         const codigo = lastDisconnect?.error?.output?.statusCode
-        // Distinguir por qué se cayó es la diferencia entre reconectar solo o
-        // quedarse colgado: si la sesión murió hay que empezar de cero, y si
-        // fue un corte de red hay que reconectar con la misma.
+        // El motivo legible de la caída. Antes solo se decía "la sesión ya no
+        // es válida" sin el código, y por eso no se podía saber por qué se caía
+        // cada tantas horas: si WhatsApp expulsaba el dispositivo (loggedOut),
+        // si las credenciales se corrompían (badSession) o si otra sesión tomó
+        // el número (connectionReplaced). Docker ya pone la hora en el log.
+        const NOMBRES = {
+          [DisconnectReason.loggedOut]: 'loggedOut (401) — WhatsApp cerró la sesión (desde el celular o por su control de dispositivos)',
+          [DisconnectReason.badSession]: 'badSession (500) — credenciales corruptas',
+          [DisconnectReason.connectionReplaced]: 'connectionReplaced (440) — otra sesión tomó el número',
+          [DisconnectReason.connectionClosed]: 'connectionClosed (428) — corte de conexión',
+          [DisconnectReason.connectionLost]: 'connectionLost (408) — se perdió la red',
+          [DisconnectReason.restartRequired]: 'restartRequired (515) — reinicio normal tras vincular',
+          [DisconnectReason.timedOut]: 'timedOut (408) — sin respuesta (QR sin escanear o red lenta)',
+          [DisconnectReason.multideviceMismatch]: 'multideviceMismatch (411)',
+        }
+        const motivo = NOMBRES[codigo] || `código ${codigo ?? 'desconocido'}`
+
+        // Si la sesión murió de verdad hay que re-escanear; si fue la red, se
+        // reconecta con la misma sesión guardada.
         const sesionMuerta =
           codigo === DisconnectReason.loggedOut ||
           codigo === DisconnectReason.badSession
 
         if (sesionMuerta) {
-          console.log('La sesión ya no es válida (cerrada desde el celular o caducada)')
+          console.log(`SESIÓN PERDIDA — ${motivo}. Se borra; hay que volver a escanear el QR.`)
           qrDataUrl = null
           borrarSesion()
           setTimeout(iniciar, 2000)
         } else {
-          console.log(`Conexión cerrada (código ${codigo ?? 'desconocido'}), reconectando…`)
+          console.log(`Conexión cerrada — ${motivo}. Reconectando con la sesión guardada…`)
           setTimeout(iniciar, 5000)
         }
       }
