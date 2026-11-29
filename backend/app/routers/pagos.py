@@ -135,12 +135,17 @@ def _datos_recibo(db: Session, pago: models.Pago) -> DatosRecibo:
             lineas[-1].precio = round(lineas[-1].precio + ajuste, 2)
             lineas[-1].total = lineas[-1].precio
 
+    # El día de pago es el del CICLO (regla de facturación), no el día crudo de
+    # instalación: quien se activa del 26 en adelante paga el 1, no el 29. Si se
+    # tomaba el día crudo, el recibo imprimía "DIA DE PAGO: 29" y, peor, "DIA DE
+    # CORTE: 32" (29 + 3 de gracia), un día que no existe. Con el día de ciclo
+    # (1–25) el corte nunca pasa de 28.
     dia_pago = None
-    if cliente:
-        if cliente.fecha_instalacion:
-            dia_pago = cliente.fecha_instalacion.day
-        elif cliente.fecha_vencimiento:
-            dia_pago = cliente.fecha_vencimiento.day
+    base = (cliente.fecha_ultima_activacion or cliente.fecha_instalacion) if cliente else None
+    if base:
+        dia_pago = dia_de_pago(base)
+    elif cliente and cliente.fecha_vencimiento:
+        dia_pago = cliente.fecha_vencimiento.day
 
     registrador = primero.registrador or db.query(models.Usuario).filter(
         models.Usuario.id == primero.registrado_por
@@ -177,40 +182,43 @@ def _datos_recibo(db: Session, pago: models.Pago) -> DatosRecibo:
 
 
 def _mensaje_confirmacion_pago(cliente: models.Cliente, datos: DatosRecibo) -> str:
-    """El texto que acompaña al PDF, con los mismos números del recibo."""
+    """Texto breve y presentable que acompaña al PDF.
+
+    El desglose completo (mensualidad, otros, total, descuento) va en el
+    recibo adjunto; aquí solo lo relevante —recibo, mes, monto, método y
+    número de operación—, con etiquetas en negrita y sin saturar de íconos.
+    """
     meses = [ln.mes for ln in datos.lineas]
     if len(meses) > 1:
         linea_mes = (
-            f"\u2705 Meses pagados ({len(meses)}): "
+            f"• *Meses pagados ({len(meses)}):* "
             f"{etiqueta_mes(meses[0])} a {etiqueta_mes(meses[-1])}"
         )
     else:
-        linea_mes = f"\u2705 Recibo del mes: {etiqueta_mes(meses[0]) if meses else ''}"
+        linea_mes = f"• *Mes:* {etiqueta_mes(meses[0]) if meses else ''}"
+
+    metodo = METODO_PAGO_LABEL.get(datos.metodo_pago, datos.metodo_pago.upper())
 
     cuerpo = [
-        f"*{cliente.nombre}* su pago ha sido registrado \u2705",
+        "🧾 *WISP* — Comprobante de pago",
         "",
-        f"\u2705 N\u00famero del recibo: {datos.numero}",
+        f"Hola *{cliente.nombre}*, tu pago quedó registrado. ¡Gracias! 🙌",
+        "",
+        f"• *Recibo:* N° {datos.numero}",
         linea_mes,
-        f"\u2705 Importe mensual: {datos.mensualidad:.2f}",
-        f"\u2705 Imp. otros: {datos.otros:.2f}",
-        *(
-            [f"\u2705 Instalaci\u00f3n: {datos.instalacion:.2f}"]
-            if datos.instalacion
-            else []
-        ),
-        f"\u2705 Imp. total: {datos.imp_total:.2f}",
-        f"\u2705 Descuento: {datos.descuento:.2f}",
-        f"\u2705 Importe pagado: {datos.pagado:.2f}",
-        f"\u2705 Su medio de pago ha sido por: "
-        f"{METODO_PAGO_LABEL.get(datos.metodo_pago, datos.metodo_pago.upper())}",
+        f"• *Monto pagado:* S/ {datos.pagado:.2f}",
     ]
+    if datos.instalacion:
+        cuerpo.append(f"• *Incluye instalación:* S/ {datos.instalacion:.2f}")
+    cuerpo.append(f"• *Método:* {metodo}")
+    if datos.numero_operacion:
+        cuerpo.append(f"• *N° de operación:* {datos.numero_operacion}")
     if cliente.fecha_vencimiento:
         cuerpo.append(
-            f"\u2705 Su servicio est\u00e1 activo hasta: "
+            f"• *Servicio activo hasta:* "
             f"{cliente.fecha_vencimiento.strftime('%d/%m/%Y')}"
         )
-    cuerpo += ["", "\u2705 GRACIAS POR SU PREFERENCIA."]
+    cuerpo += ["", "_WISP — Internet para todos_ 🌐"]
     return "\n".join(cuerpo)
 
 
