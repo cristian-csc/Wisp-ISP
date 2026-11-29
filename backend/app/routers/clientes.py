@@ -848,6 +848,25 @@ def aprobar_cliente(
     db.add(historial)
     db.commit()
 
+    # Aviso de aprobación al cliente. Solo fibra e inalámbrico: a esos va un
+    # técnico a instalar, así que tiene sentido avisar que se comunicará. El
+    # satelital se activa por otra vía y solo recibe recordatorios de pago, así
+    # que aquí no se le escribe. Va con _wa_send (dispara y sigue): si WhatsApp
+    # falla, la aprobación ya quedó guardada y no se deshace.
+    if cliente.tipo_conexion != models.TipoConexion.satelital:
+        phone = cliente.telefono_whatsapp or cliente.telefono
+        if phone:
+            nombre = cliente.nombre.split()[0] if cliente.nombre else "vecino"
+            msg = (
+                f"✅ *WISP* — Solicitud Aprobada\n\n"
+                f"¡Hola *{nombre}*! 🎉 Tu solicitud de servicio fue *aprobada*.\n\n"
+                f"En breve *un técnico se comunicará contigo* para coordinar la "
+                f"*instalación*. Por favor mantén tu teléfono disponible.\n\n"
+                f"Gracias por elegirnos.\n"
+                f"_WISP — Internet para todos_ 🌐"
+            )
+            _wa_send(phone, msg)
+
     # Un cliente satelital no tiene PPPoE ni pasa por ningún MikroTik — el
     # servicio lo presta Starlink directamente, no la red propia.
     if cliente.tipo_conexion == models.TipoConexion.satelital:
