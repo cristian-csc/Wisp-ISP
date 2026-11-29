@@ -857,9 +857,14 @@ def aprobar_cliente(
         phone = cliente.telefono_whatsapp or cliente.telefono
         if phone:
             nombre = cliente.nombre.split()[0] if cliente.nombre else "vecino"
+            # Si es 2da/3ra línea del mismo titular, se dice cuál —puede tener
+            # todo en un solo celular—. La 1ra no se etiqueta (ver lineas.py).
+            _etq = lineas.etiqueta(cliente.linea)
+            linea_txt = f"📍 *{_etq.capitalize()}* ({cliente.usuario_pppoe})\n\n" if _etq else ""
             msg = (
                 f"✅ *WISP* — Solicitud Aprobada\n\n"
                 f"¡Hola *{nombre}*! 🎉 Tu solicitud de servicio fue *aprobada*.\n\n"
+                f"{linea_txt}"
                 f"En breve *un técnico se comunicará contigo* para coordinar la "
                 f"*instalación*. Por favor mantén tu teléfono disponible.\n\n"
                 f"Gracias por elegirnos.\n"
@@ -1118,9 +1123,12 @@ def instalar_cliente(
         plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
         nombre = cliente.nombre.split()[0]
         monto = monto_mensual(cliente, plan)
+        _etq = lineas.etiqueta(cliente.linea)
+        linea_txt = f"📍 *{_etq.capitalize()}* ({cliente.usuario_pppoe})\n" if _etq else ""
         msg = (
             f"🟢 *WISP* — Servicio Activado\n\n"
             f"Hola *{nombre}* 🎉, tu instalación se completó y tu servicio ya está *activo*.\n\n"
+            f"{linea_txt}"
             f"📶 Plan: *{plan.nombre if plan else 'Internet'}*\n"
             f"💰 Cuota mensual: *S/ {monto:.2f}*\n"
             f"📆 Próximo vencimiento: *{cliente.fecha_vencimiento.strftime('%d/%m/%Y')}*\n\n"
@@ -1764,9 +1772,12 @@ def cortar_cliente(db: Session, cliente: models.Cliente, motivo: str, usuario_id
         mes_label = f"{MESES[hoy.month]} {hoy.year}"
         tiendas = f"🏪 *Tiendas autorizadas:*\n{zona.tiendas_pago}\n" if zona and zona.tiendas_pago else ""
         monto = monto_mensual(cliente, plan) if plan else 0
+        _etq = lineas.etiqueta(cliente.linea)
+        linea_txt = f"📍 *{_etq.capitalize()}* ({cliente.usuario_pppoe})\n" if _etq else ""
         msg = (
             f"🔴 *WISP* — Servicio Suspendido\n\n"
             f"Estimado *{nombre}*, su servicio de internet ha sido *suspendido* por falta de pago.\n\n"
+            f"{linea_txt}"
             f"📅 Mes pendiente: *{mes_label}*\n"
             f"💰 Monto: *S/ {monto:.2f}*\n\n"
             f"Para reactivar su servicio:\n"
