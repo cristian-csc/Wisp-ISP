@@ -1146,11 +1146,26 @@ class JornadaIniciarRequest(BaseModel):
     zona_id: Optional[int] = None
 
 class JornadaPingRequest(BaseModel):
-    lat: float
-    lng: float
+    """Un punto del recorrido, tal como lo manda el móvil.
+
+    Todo lo de aquí lo afirma el aparato del empleado, y sobre este recorrido
+    se presenta después el reclamo de pasajes que la empresa paga. La
+    precisión no se puede verificar desde el servidor —ningún dato que afirme
+    un cliente se puede—, pero lo imposible sí se rechaza, y la hora de
+    recepción la sigue poniendo el servidor (`registrado_en`), que es con lo
+    que se contrasta una hora de captura falseada.
+    """
+    # Coordenadas que existen en el planeta. Sin esto, un punto con lat=1000
+    # entraba y descuadraba el mapa y cualquier cálculo de distancia.
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
     # Opcionales por compatibilidad: un APK viejo no los manda y el punto se
     # guarda igual (precisión desconocida, hora = la de recepción).
-    precision_m: Optional[float] = None
+    #
+    # El tope de 2 km es generoso a propósito: bajo techo un GPS da cientos de
+    # metros, y eso es un dato malo pero cierto, que el panel ya marca. Lo que
+    # queda fuera es lo que no puede venir de un GPS: negativo o kilométrico.
+    precision_m: Optional[float] = Field(None, ge=0, le=2000)
     capturado_en: Optional[datetime] = None
 
 class JornadaFinalizarRequest(BaseModel):

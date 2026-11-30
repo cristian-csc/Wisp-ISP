@@ -22,6 +22,7 @@ from app.routers import evidencias as evidencias_router
 from app.routers import consultas as consultas_router
 from app.routers import unidades as unidades_router
 from app.routers import combustible as combustible_router
+from app.routers import jornadas as jornadas_router
 from app import acceso, mensajeria, models
 from app.config import settings
 
@@ -152,6 +153,19 @@ def make_flota_app() -> FastAPI:
     return app
 
 
+def make_jornadas_app() -> FastAPI:
+    """App de jornadas, con los permisos REALES.
+
+    Se usa para los puntos de GPS: lo que se mide es que el servidor no se
+    crea lo que le manda el movil.
+    """
+    app = FastAPI()
+    app.include_router(jornadas_router.router, prefix="/api/jornadas")
+    acceso.registrar_rutas(jornadas_router.router, "/api/jornadas")
+    app.dependency_overrides[get_db] = override_get_db
+    return app
+
+
 def make_permisos_app() -> FastAPI:
     """App para probar quien puede llamar a que endpoint.
 
@@ -256,6 +270,14 @@ def client_consultas():
 def client_flota():
     """TestClient de flota y combustible, con los permisos REALES."""
     app = make_flota_app()
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def client_jornadas():
+    """TestClient de jornadas, con los permisos REALES."""
+    app = make_jornadas_app()
     with TestClient(app) as c:
         yield c
 

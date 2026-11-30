@@ -7,6 +7,7 @@ from sqlalchemy import func as sa_func
 
 from ..database import get_db
 from .. import models, schemas
+from ..tiempo import a_utc, ahora_utc
 from .auth import require_roles
 
 router = APIRouter()
@@ -15,6 +16,11 @@ router = APIRouter()
 # el día anterior), se cierra sola al intentar iniciar una nueva — no tiene
 # sentido bloquearlo para siempre por un olvido.
 HORAS_AUTOCIERRE = 12
+
+# Margen para el reloj del telefono. El del movil no esta al segundo con el
+# del servidor; unos segundos de desfase no son una falsificacion, tres horas
+# si.
+TOLERANCIA_RELOJ = timedelta(minutes=2)
 
 
 def _jornada_activa(db: Session, vendedor_id: int) -> Optional[models.JornadaVendedor]:
@@ -112,13 +118,36 @@ def ping_ubicacion(
     if not jornada:
         raise HTTPException(400, "No tienes una jornada activa.")
 
+    # La hora de captura la afirma el móvil, y el recorrido se ORDENA por ella
+    # (ver _orden_tiempo). Sobre ese recorrido se presenta el reclamo de
+    # pasajes que la empresa paga, así que un punto con una hora inventada no
+    # solo ensucia el trazo: lo reescribe. No se puede comprobar que sea la
+    # hora real del fix, pero sí que esté dentro de lo posible.
+    #
+    # El rango: de cuando empezó la jornada a ahora, con el margen del reloj a
+    # los dos lados. Fuera de ahí no hay caso legítimo — un punto de esta
+    # jornada no puede ser de antes de que empezara, ni del futuro.
+    capturado_en = a_utc(data.capturado_en)
+    if capturado_en is not None:
+        ahora = ahora_utc()
+        desde = a_utc(jornada.iniciado_en)
+        if capturado_en > ahora + TOLERANCIA_RELOJ:
+            raise HTTPException(
+                400, "La hora de captura del punto está en el futuro.",
+            )
+        if desde is not None and capturado_en < desde - TOLERANCIA_RELOJ:
+            raise HTTPException(
+                400,
+                "La hora de captura del punto es anterior al inicio de la jornada.",
+            )
+
     # Sincronización sin duplicados: si el móvil reenvía un punto que ya se
     # guardó (misma jornada y misma hora real de captura), se devuelve el que
     # ya existe en vez de duplicarlo. Solo aplica cuando viene `capturado_en`.
-    if data.capturado_en is not None:
+    if capturado_en is not None:
         existente = db.query(models.UbicacionVendedor).filter(
             models.UbicacionVendedor.jornada_id == jornada.id,
-            models.UbicacionVendedor.capturado_en == data.capturado_en,
+            models.UbicacionVendedor.capturado_en == capturado_en,
         ).first()
         if existente:
             return existente
@@ -128,7 +157,7 @@ def ping_ubicacion(
         lat=data.lat,
         lng=data.lng,
         precision_m=data.precision_m,
-        capturado_en=data.capturado_en,
+        capturado_en=capturado_en,
     )
     db.add(ubicacion)
     db.commit()
