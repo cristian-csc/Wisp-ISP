@@ -18,6 +18,7 @@ from app.routers import gastos as gastos_router
 from app.routers import whatsapp as whatsapp_router
 from app.routers import clientes as clientes_router
 from app.routers import cliente_app as cliente_app_router
+from app.routers import evidencias as evidencias_router
 from app import acceso, mensajeria, models
 
 # ── Base de datos en memoria ──────────────────────────────────────────────────
@@ -103,6 +104,21 @@ def make_cliente_app_app() -> FastAPI:
     return app
 
 
+def make_evidencias_app() -> FastAPI:
+    """App del archivo de fotos, con los permisos REALES.
+
+    Aqui NO se sustituye get_current_user: lo que se mide es quien puede
+    listar y descargar las fotos de los clientes (DNI, fachadas, recibos),
+    asi que simular la sesion vaciaria la prueba. El prefijo es el de
+    produccion porque acceso.py indexa por (metodo, ruta).
+    """
+    app = FastAPI()
+    app.include_router(evidencias_router.router, prefix="/api/evidencias")
+    acceso.registrar_rutas(evidencias_router.router, "/api/evidencias")
+    app.dependency_overrides[get_db] = override_get_db
+    return app
+
+
 def make_permisos_app() -> FastAPI:
     """App para probar quien puede llamar a que endpoint.
 
@@ -183,6 +199,14 @@ def client_clientes():
 def client_cliente_app():
     """TestClient de la app movil del cliente, con la sesion REAL."""
     app = make_cliente_app_app()
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def client_evidencias():
+    """TestClient del archivo de fotos, con los permisos REALES."""
+    app = make_evidencias_app()
     with TestClient(app) as c:
         yield c
 

@@ -965,3 +965,39 @@ class RecargaCombustible(Base):
     creado_en = Column(DateTime(timezone=True), server_default=func.now())
 
     unidad = relationship("Unidad", back_populates="recargas")
+
+
+class BitacoraAcceso(Base):
+    """Quien se llevo o consulto un dato sensible, y cuando.
+
+    Nace el 2026-11-29 con dos usos: la descarga de una foto del archivo de
+    evidencias (DNI, fachadas, comprobantes) y la consulta de un documento al
+    proveedor. Las dos comparten forma — un empleado, una accion, un objeto y
+    una fecha — asi que comparten tabla en vez de tener una cada una.
+
+    `dia` es una columna Date aparte y no se deduce de `creado_en`. Dos
+    razones, y la segunda es la importante:
+
+      - el tope diario del punto 2 se cuenta con `dia == hoy`, un entero
+        contra un entero, sin comparar nada con zona horaria. Comparar un
+        DateTime(timezone=True) con un datetime sin zona es TypeError en
+        PostgreSQL y pasa desapercibido en SQLite, que es exactamente el
+        hallazgo N-1 de la auditoria;
+      - el dia que cuenta para la cuota es el de Lima, no el UTC. A las 20:00
+        de Lima ya es el dia siguiente en UTC, asi que deducir el dia de un
+        `creado_en` en UTC partiria la cuota de cada tarde en dos.
+    """
+    __tablename__ = "bitacora_acceso"
+
+    id = Column(Integer, primary_key=True, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), index=True)
+    # "evidencia.descarga", "consulta.documento". Cadena y no enum a
+    # proposito: anadir una accion no deberia pedir una migracion de tipo.
+    accion = Column(String(60), nullable=False, index=True)
+    # A que se refiere: "evidencia:123", "dni:12345678".
+    objeto = Column(String(200), nullable=False)
+    detalle = Column(Text)
+    dia = Column(Date, nullable=False, index=True)
+    creado_en = Column(DateTime(timezone=True), server_default=func.now())
+
+    usuario = relationship("Usuario", foreign_keys=[usuario_id])

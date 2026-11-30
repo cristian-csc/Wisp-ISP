@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 
 from ..database import get_db
-from .. import models, schemas
+from .. import bitacora, models, schemas
 from .auth import get_current_user, require_roles
 from ..config import settings
 
@@ -24,6 +24,16 @@ def list_evidencias(
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(get_current_user),
 ):
+    # Sin acotar, esto devolvia TODAS las evidencias de la base en una sola
+    # respuesta: el archivo fotografico completo de la cartera. Exigir un
+    # ambito no le quita nada a quien trabaja — el panel y el movil siempre
+    # llaman con uno de los tres — y le quita el volcado a quien no.
+    if not averia_id and not cliente_id and not orden_retiro_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Debe indicar averia_id, cliente_id u orden_retiro_id",
+        )
+
     query = db.query(models.Evidencia)
     if averia_id:
         query = query.filter(models.Evidencia.averia_id == averia_id)
@@ -85,6 +95,17 @@ def descargar_evidencia(
     evidencia = db.query(models.Evidencia).filter(models.Evidencia.id == evidencia_id).first()
     if not evidencia or not os.path.isfile(evidencia.ruta_archivo):
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
+
+    # Quien se llevo la foto y cuando. Son datos personales de un cliente: sin
+    # esta linea, una fuga por una cuenta del personal no deja rastro de quien
+    # la descargo. Se registra despues de comprobar que el archivo existe, asi
+    # que la bitacora cuenta descargas reales y no intentos fallidos.
+    bitacora.registrar(
+        db, current_user.id, "evidencia.descarga",
+        f"evidencia:{evidencia.id}",
+        f"cliente:{evidencia.cliente_id} averia:{evidencia.averia_id} "
+        f"retiro:{evidencia.orden_retiro_id}",
+    )
     return FileResponse(evidencia.ruta_archivo)
 
 

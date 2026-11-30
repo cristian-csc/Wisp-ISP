@@ -173,6 +173,14 @@ LECTURAS: dict[tuple[str, str], frozenset] = {
     ("GET", "/api/clientes/{cliente_id}/calendario-pagos"): _LEER_CLIENTES,
     ("GET", "/api/clientes/{cliente_id}/historial"): _LEER_CLIENTES,
     ("GET", "/api/clientes/{cliente_id}/pppoe-status"): _LEER_CLIENTES,
+    # El archivo de fotos: DNI, fachadas de domicilios y comprobantes de pago
+    # de toda la cartera. Hasta el 2026-11-29 estas dos no estaban aqui y solo
+    # pedian get_current_user, asi que cualquier cuenta del personal se las
+    # descargaba enteras. El POST si estaba declarado mas arriba, lo que
+    # mostraba que la ausencia era un olvido y no una decision.
+    ("GET", "/api/evidencias"): _LEER_CLIENTES,
+    ("GET", "/api/evidencias/{evidencia_id}/archivo"): _LEER_CLIENTES,
+
     ("GET", "/api/averias"): _LEER_AVERIAS,
     ("GET", "/api/averias/{averia_id}"): _LEER_AVERIAS,
     ("GET", "/api/ordenes-retiro"): _LEER_RETIROS,
