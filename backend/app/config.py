@@ -124,6 +124,14 @@ class Settings(BaseSettings):
     # entero raspando la base de DNI. 80 deja holgura de sobra sobre un dia
     # normal de altas; se sube en el .env sin tocar codigo ni desplegar.
     CONSULTAS_TOPE_DIARIO: int = 80
+
+    # La API que servia a la app movil del CLIENTE (no a la del personal).
+    # Esa app se retiro, y mientras no vuelva esta API no se monta: son los
+    # unicos tres endpoints sin sesion del sistema, y uno de ellos hace que
+    # el WhatsApp de la empresa le escriba a un cliente. Apagada por
+    # defecto a proposito: volver a encenderla es una linea en el .env, y
+    # tiene que ser una decision y no un descuido.
+    APP_CLIENTE_ACTIVA: bool = False
     PRECIO_TV_ADICIONAL: float = 10.0
     DIAS_GRACIA: int = 3
 

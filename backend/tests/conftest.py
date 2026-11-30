@@ -21,6 +21,7 @@ from app.routers import cliente_app as cliente_app_router
 from app.routers import evidencias as evidencias_router
 from app.routers import consultas as consultas_router
 from app import acceso, mensajeria, models
+from app.config import settings
 
 # ── Base de datos en memoria ──────────────────────────────────────────────────
 
@@ -240,6 +241,23 @@ def client_permisos():
     app = make_permisos_app()
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def app_cliente_encendida(monkeypatch):
+    """Enciende la API de la app del cliente para la suite.
+
+    Desde el 2026-11-29 APP_CLIENTE_ACTIVA viene apagada: la app movil del
+    cliente se retiro y su API no se monta mientras no vuelva. Pero las
+    pruebas del login por codigo de WhatsApp —que son las que demuestran que
+    el DNI ya no es una contrasena— tienen que seguir ejercitando ese camino,
+    porque el codigo sigue ahi y el dia que se encienda tiene que funcionar.
+
+    Es autouse para no tener que acordarse en cada prueba. El que comprueba
+    el apagado (tests/test_app_cliente_apagada.py) la vuelve a apagar con su
+    propia fixture autouse, que corre despues de esta.
+    """
+    monkeypatch.setattr(settings, "APP_CLIENTE_ACTIVA", True)
 
 
 @pytest.fixture(autouse=True)

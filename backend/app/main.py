@@ -95,7 +95,13 @@ montar(gastos.router, prefix="/api/gastos", tags=["Gastos"])
 montar(whatsapp.router, prefix="/api/whatsapp", tags=["WhatsApp"])
 montar(planes.router, prefix="/api/planes", tags=["Planes"])
 montar(admin.router, prefix="/api/admin", tags=["Admin"])
-montar(cliente_app.router, prefix="/api/cliente", tags=["App Cliente"])
+# La app movil del CLIENTE se retiro; mientras no vuelva, su API no se monta.
+# No es solo higiene: con el router montado quedan vivos endpoints que nadie
+# consume, y los tres POST /api/auth/cliente/* —los unicos sin sesion del
+# sistema— quedan abiertos (ver exigir_app_cliente() en routers/auth.py).
+# Encenderla otra vez es APP_CLIENTE_ACTIVA=true en el .env.
+if settings.APP_CLIENTE_ACTIVA:
+    montar(cliente_app.router, prefix="/api/cliente", tags=["App Cliente"])
 montar(cajas_nap.router, prefix="/api/cajas-nap", tags=["Cajas NAP"])
 montar(mufas.router, prefix="/api/mufas", tags=["Mufas"])
 montar(onus.router, prefix="/api/onus", tags=["ONUs"])

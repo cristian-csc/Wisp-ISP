@@ -481,8 +481,33 @@ def _datos_publicos_del_cliente(cliente: models.Cliente) -> set[str]:
     return {(p or "").strip() for p in posibles if (p or "").strip()}
 
 
+# ── La API de la app del cliente, apagada mientras no exista la app ─────────
+# La app movil paso a ser solo del personal. Estos tres POST son los unicos
+# del sistema que no piden sesion, y solicitar-codigo hace que el WhatsApp de
+# la empresa le escriba a un cliente: con la app retirada, eso es una
+# superficie abierta sin nadie que la use.
+#
+# Se apagan con APP_CLIENTE_ACTIVA (por defecto false) en vez de borrarse: el
+# dia que vuelva la app es una linea en el .env. main.py tampoco monta el
+# router /api/cliente cuando esta apagada.
+#
+# 404 y no 403: un 403 confirmaria que el endpoint esta ahi. Con el cuerpo mal
+# formado FastAPI contesta 422 antes de llegar aqui, asi que la existencia de
+# la ruta no queda del todo oculta; lo que si queda cerrado es el efecto.
+
+
+def exigir_app_cliente() -> None:
+    if not settings.APP_CLIENTE_ACTIVA:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No encontrado")
+
+
 @router.post("/cliente/login", response_model=schemas.ClienteTokenResponse)
-def cliente_login(request: Request, data: schemas.ClienteLoginRequest, db: Session = Depends(get_db)):
+def cliente_login(
+    request: Request,
+    data: schemas.ClienteLoginRequest,
+    db: Session = Depends(get_db),
+    _: None = Depends(exigir_app_cliente),
+):
     """Login para clientes en la app móvil, contra la contraseña que el
     cliente eligió.
 
@@ -589,6 +614,7 @@ def solicitar_codigo_cliente(
     request: Request,
     data: schemas.SolicitarCodigoRequest,
     db: Session = Depends(get_db),
+    _: None = Depends(exigir_app_cliente),
 ):
     """Manda al WhatsApp del cliente un código de un solo uso.
 
@@ -674,6 +700,7 @@ def verificar_codigo_cliente(
     request: Request,
     data: schemas.VerificarCodigoRequest,
     db: Session = Depends(get_db),
+    _: None = Depends(exigir_app_cliente),
 ):
     """Comprueba el código, le pone al cliente la contraseña que eligió y lo
     deja dentro."""
