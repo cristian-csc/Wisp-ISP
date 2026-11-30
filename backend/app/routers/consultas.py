@@ -14,13 +14,13 @@ import re
 from datetime import date
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from .. import models
-from .auth import get_current_user
+from .. import bitacora, models
+from .auth import get_current_user, require_roles
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -68,12 +68,24 @@ def uso_del_mes(
     }
 
 
+# Los mismos tipos de cuenta que POST /api/clientes. El modulo lo pone
+# acceso.py con _ALTA_CLIENTES, que es la misma regla que el alta usa.
+_PUEDE_DAR_DE_ALTA = require_roles(
+    models.RolUsuario.admin,
+    models.RolUsuario.atencion_cliente,
+    models.RolUsuario.vendedor_campo,
+    models.RolUsuario.tecnico,
+)
+
+ACCION_CONSULTA = "consulta.documento"
+
+
 @router.get("/documento")
 def consultar_documento(
     tipo: str = Query(..., pattern="^(dni|ruc)$"),
     numero: str = Query(..., min_length=8, max_length=11),
     db: Session = Depends(get_db),
-    current_user: models.Usuario = Depends(get_current_user),
+    current_user: models.Usuario = Depends(_PUEDE_DAR_DE_ALTA),
 ):
     """Devuelve el nombre asociado a un DNI o la razón social de un RUC.
 
@@ -95,6 +107,39 @@ def consultar_documento(
             else "El RUC debe tener 11 dígitos y empezar en 10, 15, 17 o 20",
             "uso": uso_del_mes(db, current_user),
         }
+
+    # 0 ─ Tope diario de esta cuenta.
+    #
+    # El limite mensual de arriba es de la empresa: no impide que una sola
+    # cuenta se lo gaste entero resolviendo nombres de DNI que no son de
+    # ningun cliente. Este es por empleado y por dia.
+    #
+    # Va aqui, antes de la rama "ya es cliente": esa rama tambien devuelve el
+    # nombre de una persona, asi que tambien cuenta. Un documento mal escrito
+    # no, porque ahi no se resolvio nada (ya salio arriba por "formato").
+    #
+    # Se corta con 429 y no con 403: no es falta de permiso, es cuota agotada,
+    # y el panel distingue las dos cosas. El alta de clientes NO se rompe — el
+    # frontend ya cae a "escribe el nombre a mano" ante cualquier error de la
+    # consulta, que es la regla de este modulo desde el principio.
+    tope = settings.CONSULTAS_TOPE_DIARIO
+    if tope > 0 and bitacora.cuantas_hoy(db, current_user.id, ACCION_CONSULTA) >= tope:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Llegaste a las {tope} consultas de documento de hoy. "
+                "Escribe el nombre a mano; mañana se reinicia."
+            ),
+        )
+
+    # Quien consulto que documento y cuando. Antes solo quedaba un contador
+    # mensual agregado, que no permite ver si una cuenta esta raspando la base
+    # de DNI. Se anota la consulta, no su resultado: lo que importa es que
+    # alguien pidio resolver ese documento.
+    bitacora.registrar(
+        db, current_user.id, ACCION_CONSULTA, f"{tipo}:{numero}",
+        f"consultado por {current_user.email}",
+    )
 
     # 1 ─ ¿Ya es cliente nuestro? No gasta consulta y además avisa del duplicado.
     columna = models.Cliente.dni if tipo == "dni" else models.Cliente.ruc

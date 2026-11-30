@@ -119,6 +119,11 @@ class Settings(BaseSettings):
     CONSULTAS_LIMITE_MENSUAL: int = 1000
     # A partir de aqui se avisa que queda poco
     CONSULTAS_AVISO_DESDE: int = 950
+    # Tope de consultas de documento por empleado y dia. El limite mensual
+    # de arriba es de la empresa y no impide que una sola cuenta se lo gaste
+    # entero raspando la base de DNI. 80 deja holgura de sobra sobre un dia
+    # normal de altas; se sube en el .env sin tocar codigo ni desplegar.
+    CONSULTAS_TOPE_DIARIO: int = 80
     PRECIO_TV_ADICIONAL: float = 10.0
     DIAS_GRACIA: int = 3
 

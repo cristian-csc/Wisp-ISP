@@ -62,6 +62,10 @@ _APROBAR = _delegar("panel.clientes_pendientes")
 _CAJA = _delegar("panel.reporte_caja")
 _MATERIALES = _delegar("panel.materiales")
 _WHATSAPP = _usar(_m("panel.whatsapp"))
+# Quien da de alta un cliente. Se nombra porque la usan dos endpoints: el
+# alta y la consulta del documento que la precede. Si fueran dos listas
+# escritas aparte, el dia que una cambie la otra se queda atras en silencio.
+_ALTA_CLIENTES = _usar(CLIENTES_PANEL, _m("movil.registrar"))
 
 # Endpoints protegidos con require_roles().
 REGLAS: dict[tuple[str, str], Regla] = {
@@ -77,7 +81,7 @@ REGLAS: dict[tuple[str, str], Regla] = {
     ("PUT", "/api/cajas-nap/bornes/{borne_id}/precinto"): _PLANTA,
     ("GET", "/api/cajas-nap/{caja_id}/estado-pppoe"): _PLANTA,
 
-    ("POST", "/api/clientes"): _usar(CLIENTES_PANEL, _m("movil.registrar")),
+    ("POST", "/api/clientes"): _ALTA_CLIENTES,
     ("GET", "/api/clientes/notificaciones"): _FICHA,
     ("PUT", "/api/clientes/{cliente_id}"): _usar(CLIENTES_PANEL),
     ("POST", "/api/clientes/{cliente_id}/compromiso-pago"): _FICHA,
@@ -90,6 +94,12 @@ REGLAS: dict[tuple[str, str], Regla] = {
     ("POST", "/api/clientes/{cliente_id}/aprobar"): _APROBAR,
     ("POST", "/api/clientes/{cliente_id}/rechazar"): _APROBAR,
     ("GET", "/api/clientes/{cliente_id}/ips-disponibles"): _APROBAR,
+
+    # Resolver un documento es el paso previo al alta, asi que entra
+    # exactamente quien puede dar de alta: la MISMA regla, no una copia.
+    # Devuelve el nombre de cualquier DNI peruano y gasta la cuota
+    # contratada, asi que no es una lectura abierta a cualquier sesion.
+    ("GET", "/api/consultas/documento"): _ALTA_CLIENTES,
 
     ("GET", "/api/dashboard/stats"): _usar(_m("panel.dashboard")),
     ("GET", "/api/dashboard/ultimas-activaciones"): _usar(_m("panel.dashboard")),

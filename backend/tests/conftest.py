@@ -19,6 +19,7 @@ from app.routers import whatsapp as whatsapp_router
 from app.routers import clientes as clientes_router
 from app.routers import cliente_app as cliente_app_router
 from app.routers import evidencias as evidencias_router
+from app.routers import consultas as consultas_router
 from app import acceso, mensajeria, models
 
 # ── Base de datos en memoria ──────────────────────────────────────────────────
@@ -119,6 +120,20 @@ def make_evidencias_app() -> FastAPI:
     return app
 
 
+def make_consultas_app() -> FastAPI:
+    """App de la consulta de documento, con los permisos REALES.
+
+    La consulta resuelve el nombre de cualquier DNI peruano y gasta la cuota
+    contratada, asi que lo que se mide es quien puede llamarla. No se
+    sustituye get_current_user.
+    """
+    app = FastAPI()
+    app.include_router(consultas_router.router, prefix="/api/consultas")
+    acceso.registrar_rutas(consultas_router.router, "/api/consultas")
+    app.dependency_overrides[get_db] = override_get_db
+    return app
+
+
 def make_permisos_app() -> FastAPI:
     """App para probar quien puede llamar a que endpoint.
 
@@ -207,6 +222,14 @@ def client_cliente_app():
 def client_evidencias():
     """TestClient del archivo de fotos, con los permisos REALES."""
     app = make_evidencias_app()
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def client_consultas():
+    """TestClient de la consulta de documento, con los permisos REALES."""
+    app = make_consultas_app()
     with TestClient(app) as c:
         yield c
 
