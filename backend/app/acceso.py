@@ -231,20 +231,30 @@ def ruta_de(request) -> str:
     coincidir con la regla de otro endpoint, que es mucho peor.
     """
     ruta = request.scope.get("route") if hasattr(request, "scope") else None
-    camino = getattr(ruta, "path", "") or ""
-    if not camino:
-        return ""
+    camino = getattr(ruta, "path", None)
+    if camino is None:
+        return ""   # no hay ruta resuelta: no se sabe, y se dice que no se sabe
 
-    # fastapi viejo: `path` ya viene completo.
-    if any(_bajo(camino, p) for p in _PREFIJOS):
-        return camino
+    # OJO con la cadena vacia. `camino == ""` NO es "no se sabe": es una ruta
+    # declarada en la raiz de su router, `@router.get("")`, que es como estan
+    # declarados los 29 listados y altas del proyecto (GET /api/clientes,
+    # POST /api/pagos...). Hasta el 2026-11-29 esto decia `if not camino:
+    # return ""` y se las tragaba todas: 18 de las 91 reglas no se aplicaban y
+    # no habia forma de notarlo, porque una regla que no se encuentra deja el
+    # endpoint como lo diga require_roles() en vez de dar error. Es el mismo
+    # fallo que describe el comentario de arriba, con otra forma.
+    if camino and any(_bajo(camino, p) for p in _PREFIJOS):
+        return camino   # fastapi viejo: `path` ya viene completo
 
-    # fastapi nuevo: `path` es relativo al router, y el prefijo se deduce de la
-    # URL que se pidio de verdad.
+    # fastapi nuevo: `path` es relativo al router (y vacio si es su raiz), asi
+    # que el prefijo se deduce de la URL que se pidio de verdad, que si es
+    # publica. Se coge el prefijo mas largo que encaje: si algun dia se monta
+    # un router bajo el prefijo de otro, el mas corto daria la ruta de otro
+    # endpoint, y una ruta equivocada es peor que ninguna.
     url = getattr(getattr(request, "url", None), "path", "") or ""
-    for prefijo in _PREFIJOS:
-        if _bajo(url, prefijo):
-            return prefijo + camino
+    encajan = [p for p in _PREFIJOS if _bajo(url, p)]
+    if encajan:
+        return max(encajan, key=len) + camino
     return ""
 
 
