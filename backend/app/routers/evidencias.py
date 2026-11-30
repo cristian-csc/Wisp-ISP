@@ -10,10 +10,16 @@ from ..database import get_db
 from .. import bitacora, models, schemas
 from .auth import get_current_user, require_roles
 from ..config import settings
+from ..almacen_fotos import MAX_BYTES, leer_acotado
 
 router = APIRouter()
 
 _ALLOWED_EXT = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
+
+# El tope de tamaño sale de almacen_fotos para que sea UNO, no el de aquí y
+# el de allí. Aquí no había ninguno: `archivo.file.read()` se tragaba un
+# envío de cualquier tamaño, y como este endpoint acepta PDF la extensión
+# tampoco lo acotaba.
 
 
 @router.get("", response_model=List[schemas.EvidenciaOut])
@@ -68,8 +74,11 @@ def upload_evidencia(
     nombre_archivo = f"{uuid.uuid4().hex}{ext}"
     ruta_completa = os.path.join(target_dir, nombre_archivo)
 
+    # Se lee ANTES de crear el archivo en disco: si se pasa del tope, esto
+    # levanta y no queda ningún archivo a medias que nadie vaya a borrar.
+    datos = leer_acotado(archivo)
     with open(ruta_completa, "wb") as f:
-        f.write(archivo.file.read())
+        f.write(datos)
 
     evidencia = models.Evidencia(
         averia_id=averia_id,

@@ -13,8 +13,44 @@ from .config import settings
 # en papel se fotografía; no hace falta PDF aquí.
 EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".webp"}
 
-# Tope de tamaño para no llenar el disco con una foto gigante (8 MB).
-_MAX_BYTES = 8 * 1024 * 1024
+# Tope de tamaño de cualquier archivo que suba el personal (8 MB). Vive aquí
+# y lo importa quien lo necesite: hasta el 2026-11-29 routers/evidencias.py no
+# tenía ninguno, así que había dos criterios para lo mismo.
+MAX_BYTES = 8 * 1024 * 1024
+
+# Cuánto se lee de golpe. Ni tanto que un archivo gigante llene la memoria de
+# un tirón, ni tan poco que una foto normal cueste mil vueltas.
+_TROZO = 64 * 1024
+
+
+def leer_acotado(archivo: UploadFile, maximo: int = MAX_BYTES) -> bytes:
+    """Lee el archivo subido y corta en cuanto se pasa del tope.
+
+    En trozos y comprobando sobre la marcha, no `read()` entero y comprobar
+    después, que es lo que hacía esto hasta el 2026-11-29: con un envío de
+    2 GB, el tope de 8 MB se cumplía igual pero recién después de que los
+    2 GB hubieran pasado por la memoria del servidor.
+
+    413 y no 400: no es que el archivo esté mal, es que es demasiado grande,
+    y es la respuesta que el navegador y la app ya entienden como tal.
+    """
+    trozos: list[bytes] = []
+    total = 0
+    while True:
+        trozo = archivo.file.read(_TROZO)
+        if not trozo:
+            break
+        total += len(trozo)
+        if total > maximo:
+            raise HTTPException(
+                status_code=413,
+                detail=f"El archivo es muy grande (máximo {maximo // (1024 * 1024)} MB)",
+            )
+        trozos.append(trozo)
+
+    if total == 0:
+        raise HTTPException(status_code=400, detail="El archivo está vacío")
+    return b"".join(trozos)
 
 
 def guardar_imagen(archivo: UploadFile, subdir: str) -> str:
@@ -24,11 +60,7 @@ def guardar_imagen(archivo: UploadFile, subdir: str) -> str:
     if ext not in EXT_IMAGEN:
         raise HTTPException(status_code=400, detail="Solo se permiten imágenes (jpg, png o webp)")
 
-    datos = archivo.file.read()
-    if not datos:
-        raise HTTPException(status_code=400, detail="El archivo está vacío")
-    if len(datos) > _MAX_BYTES:
-        raise HTTPException(status_code=400, detail="La imagen es muy grande (máximo 8 MB)")
+    datos = leer_acotado(archivo)
 
     carpeta = os.path.join(settings.MEDIA_DIR, subdir)
     os.makedirs(carpeta, exist_ok=True)
