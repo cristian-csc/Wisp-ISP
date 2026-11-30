@@ -20,6 +20,8 @@ from app.routers import clientes as clientes_router
 from app.routers import cliente_app as cliente_app_router
 from app.routers import evidencias as evidencias_router
 from app.routers import consultas as consultas_router
+from app.routers import unidades as unidades_router
+from app.routers import combustible as combustible_router
 from app import acceso, mensajeria, models
 from app.config import settings
 
@@ -135,6 +137,21 @@ def make_consultas_app() -> FastAPI:
     return app
 
 
+def make_flota_app() -> FastAPI:
+    """App de flota y combustible, con los permisos REALES.
+
+    Los dos routers juntos porque comparten puerta: la lista de unidades se
+    usa para registrar una carga.
+    """
+    app = FastAPI()
+    app.include_router(unidades_router.router, prefix="/api/unidades")
+    acceso.registrar_rutas(unidades_router.router, "/api/unidades")
+    app.include_router(combustible_router.router, prefix="/api/combustible")
+    acceso.registrar_rutas(combustible_router.router, "/api/combustible")
+    app.dependency_overrides[get_db] = override_get_db
+    return app
+
+
 def make_permisos_app() -> FastAPI:
     """App para probar quien puede llamar a que endpoint.
 
@@ -231,6 +248,14 @@ def client_evidencias():
 def client_consultas():
     """TestClient de la consulta de documento, con los permisos REALES."""
     app = make_consultas_app()
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def client_flota():
+    """TestClient de flota y combustible, con los permisos REALES."""
+    app = make_flota_app()
     with TestClient(app) as c:
         yield c
 

@@ -67,6 +67,23 @@ _WHATSAPP = _usar(_m("panel.whatsapp"))
 # escritas aparte, el dia que una cambie la otra se queda atras en silencio.
 _ALTA_CLIENTES = _usar(CLIENTES_PANEL, _m("movil.registrar"))
 
+# Flota y combustible. Entraron esta semana y se quedaron fuera de este
+# archivo: definian sus guardas en el propio router y ningun endpoint tenia
+# regla de modulo, asi que dependian solo del tipo de cuenta. require_roles()
+# se queda —es la capa 1 en todo el proyecto— y esto es la capa 2.
+#
+# Los modulos que se exigen son los que esas cuentas YA tienen, para que al
+# desplegar nadie pierda nada: panel.unidades y panel.combustible se los dio a
+# admin la migracion que los creo, y el personal de campo entra por sus
+# modulos de app de siempre. No hace falta ningun modulo nuevo.
+_UNIDADES = _delegar("panel.unidades")
+_COMBUSTIBLE = _delegar("panel.combustible")
+# La lista de placas, para elegir una al registrar una carga.
+_VER_FLOTA = _usar(_m("panel.unidades", "panel.combustible"), CAMPO)
+# Registrar una carga. TECNICO_APP y no CAMPO a proposito: las vendedoras de
+# campo no cargan combustible, y eso ya lo decia require_roles() del router.
+_CARGAR_COMBUSTIBLE = _usar(_m("panel.combustible"), TECNICO_APP)
+
 # Endpoints protegidos con require_roles().
 REGLAS: dict[tuple[str, str], Regla] = {
     ("POST", "/api/averias"): _usar(AVERIAS, CLIENTES_PANEL, _m("movil.averias")),
@@ -106,12 +123,27 @@ REGLAS: dict[tuple[str, str], Regla] = {
 
     ("POST", "/api/evidencias"): _usar(CLIENTES_PANEL, AVERIAS, RETIROS, CAMPO),
 
+    ("POST", "/api/combustible"): _CARGAR_COMBUSTIBLE,
+    ("GET", "/api/combustible"): _COMBUSTIBLE,
+    ("GET", "/api/combustible/reporte"): _COMBUSTIBLE,
+    # Las fotos del surtidor y de la boleta son los comprobantes del gasto:
+    # la misma puerta que el detalle, no una mas floja.
+    ("GET", "/api/combustible/{recarga_id}/foto-surtidor"): _COMBUSTIBLE,
+    ("GET", "/api/combustible/{recarga_id}/foto-boleta"): _COMBUSTIBLE,
+    ("DELETE", "/api/combustible/{recarga_id}"): _COMBUSTIBLE,
+
     ("GET", "/api/gastos"): _GASTOS,
     ("POST", "/api/gastos"): _GASTOS,
     ("GET", "/api/gastos/categorias"): _GASTOS,
     ("GET", "/api/gastos/resumen-por-zona"): _GASTOS,
     ("PUT", "/api/gastos/{gasto_id}"): _GASTOS,
     ("DELETE", "/api/gastos/{gasto_id}"): _GASTOS,
+
+    ("GET", "/api/unidades"): _VER_FLOTA,
+    ("POST", "/api/unidades"): _UNIDADES,
+    ("PUT", "/api/unidades/{unidad_id}"): _UNIDADES,
+    ("DELETE", "/api/unidades/{unidad_id}"): _UNIDADES,
+    ("POST", "/api/unidades/{unidad_id}/foto"): _UNIDADES,
 
     ("GET", "/api/jornadas"): _JORNADAS,
     ("GET", "/api/jornadas/activas"): _JORNADAS,
@@ -195,6 +227,7 @@ LECTURAS: dict[tuple[str, str], frozenset] = {
     ("GET", "/api/averias/{averia_id}"): _LEER_AVERIAS,
     ("GET", "/api/ordenes-retiro"): _LEER_RETIROS,
     ("GET", "/api/ordenes-retiro/{orden_id}"): _LEER_RETIROS,
+    ("GET", "/api/unidades/{unidad_id}/foto"): _m("panel.unidades", "panel.combustible") | CAMPO,
     ("GET", "/api/onus"): _LEER_ONUS,
     ("GET", "/api/onus/{onu_id}"): _LEER_ONUS,
 }
@@ -300,7 +333,7 @@ SOLO_ADMINISTRADOR = _m("panel.usuarios", "panel.whatsapp", "panel.roles", "pane
 DELEGABLES = _m(
     "panel.dashboard", "panel.gastos", "panel.planes", "panel.cajas_nap",
     "panel.jornadas", "panel.reporte_caja", "panel.clientes_pendientes",
-    "panel.materiales",
+    "panel.materiales", "panel.unidades", "panel.combustible",
 )
 APP_CLIENTE = _m("movil.inicio", "movil.pagos", "movil.perfil")
 
