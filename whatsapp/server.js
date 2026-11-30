@@ -67,6 +67,17 @@ let sock = null
 // Evita que dos reconexiones a la vez levanten dos sockets contra WhatsApp.
 let arrancando = false
 
+// Cuántas veces seguidas se cerró la conexión SIN llegar a conectar. Se pone a
+// cero cada vez que se logra 'open'. Sirve para detectar la sesión corrupta:
+// cuando una sesión que YA estaba vinculada deja de valer, WhatsApp no siempre
+// manda un 'loggedOut' limpio — a veces solo se cae con timedOut (408) una y
+// otra vez, y el bot reintentaría eternamente con credenciales muertas sin
+// mostrar nunca un QR. Pasado este tope, se da la sesión por perdida. (Un
+// servidor recién arrancado sin sesión también cuenta cierres, pero ahí no hay
+// nada que borrar: la escalada solo actúa si la sesión estaba vinculada.)
+let cierresSeguidos = 0
+const MAX_CIERRES_SIN_CONECTAR = 5
+
 // Red de seguridad contra caídas del proceso.
 //
 // Baileys lanza errores desde sus tareas internas asíncronas que NO pasan por
@@ -168,6 +179,7 @@ async function iniciar() {
       if (connection === 'open') {
         isConnected = true
         qrDataUrl = null
+        cierresSeguidos = 0
         connectedPhone = (sock.user?.id || '').split(':')[0] || 'activo'
         console.log(`WhatsApp conectado ✓ (${connectedPhone})`)
       }
@@ -201,9 +213,22 @@ async function iniciar() {
           codigo === DisconnectReason.loggedOut ||
           codigo === DisconnectReason.badSession
 
-        if (sesionMuerta) {
-          console.log(`SESIÓN PERDIDA — ${motivo}. Se borra; hay que volver a escanear el QR.`)
+        // Sesión que estaba vinculada y se cae una y otra vez sin conectar: la
+        // damos por corrupta aunque WhatsApp no mande un 'loggedOut' limpio.
+        // Solo si HABÍA sesión (registered): si no, los cierres son el QR sin
+        // escanear y hay que seguir mostrándolo, no borrar nada.
+        cierresSeguidos += 1
+        const estabaVinculada = state.creds?.registered === true
+        const sesionAgotada =
+          estabaVinculada && cierresSeguidos >= MAX_CIERRES_SIN_CONECTAR
+
+        if (sesionMuerta || sesionAgotada) {
+          const porque = sesionMuerta
+            ? motivo
+            : `${motivo} — ${cierresSeguidos} intentos seguidos sin conectar`
+          console.log(`SESIÓN PERDIDA — ${porque}. Se borra; hay que volver a escanear el QR.`)
           qrDataUrl = null
+          cierresSeguidos = 0
           borrarSesion()
           setTimeout(iniciar, 2000)
         } else {
