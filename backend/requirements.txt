@@ -8,7 +8,13 @@ uvicorn[standard]==0.29.0
 sqlalchemy==2.0.30
 psycopg2-binary==2.9.9
 alembic==1.13.1
-python-jose[cryptography]==3.3.0
+# PyJWT y no python-jose: la 3.3.0 arrastraba CVE-2024-29370 y
+# CVE-2024-33664 (agotamiento de recursos al decodificar, corregidas en
+# 3.4.0) y CVE-2024-33663 (confusion de algoritmo), cuya correccion
+# upstream no esta clara ni en 3.5.0. La 2.15.1 de PyJWT es la que cierra
+# la tanda de 2026; esas CVE eran casi todas de PyJWK/PyJWKClient —traer
+# claves por JWKS—, que aqui no se usa: HS256 con un secreto fijo.
+pyjwt==2.15.1
 passlib==1.7.4
 bcrypt==4.0.1
 # CVE-2024-53981 y CVE-2026-42561, las dos de denegacion de servicio en el

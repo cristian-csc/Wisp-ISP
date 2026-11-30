@@ -9,13 +9,20 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from jose import JWTError, jwt
+# PyJWT y no python-jose: la 3.3.0 que estaba fijada arrastra dos CVE de
+# agotamiento de recursos al decodificar y una de confusion de algoritmo
+# cuya correccion upstream no esta clara. El proyecto solo necesita HS256
+# con un secreto fijo, que es justo lo que PyJWT hace bien. Los tokens ya
+# emitidos siguen valiendo: es el mismo HS256 con el mismo secreto.
+import jwt
+from jwt import PyJWTError
 from passlib.context import CryptContext
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from ..database import get_db
 from .. import acceso, mensajeria, models, schemas
+from ..tiempo import ahora_utc
 from ..config import settings
 
 router = APIRouter()
@@ -271,7 +278,10 @@ def get_password_hash(password: str) -> str:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    # Con zona. Un datetime sin zona lo interpretan las dos librerias como
+    # UTC, asi que la caducidad no se mueve con el cambio; pero dejarlo
+    # explicito evita que manana alguien lo compare con otra cosa.
+    expire = ahora_utc() + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
@@ -312,7 +322,7 @@ def usuario_del_token(token: str, db: Session) -> models.Usuario:
         email: str = payload.get("sub")
         if email is None:
             raise credentials_exception
-    except JWTError:
+    except PyJWTError:
         raise credentials_exception
 
     user = db.query(models.Usuario).filter(models.Usuario.email == email).first()
@@ -407,7 +417,7 @@ def get_current_cliente(token: str = Depends(oauth2_scheme), db: Session = Depen
         cliente_id: int = payload.get("cliente_id")
         if role != "cliente" or cliente_id is None:
             raise credentials_exception
-    except JWTError:
+    except PyJWTError:
         raise credentials_exception
 
     cliente = db.query(models.Cliente).filter(models.Cliente.id == cliente_id).first()
