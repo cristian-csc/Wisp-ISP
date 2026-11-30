@@ -90,7 +90,8 @@ def iniciar_jornada(
 ):
     activa = _jornada_activa(db, current_user.id)
     if activa:
-        if activa.iniciado_en and activa.iniciado_en.replace(tzinfo=None) < datetime.utcnow() - timedelta(hours=HORAS_AUTOCIERRE):
+        inicio = a_utc(activa.iniciado_en)
+        if inicio and inicio < ahora_utc() - timedelta(hours=HORAS_AUTOCIERRE):
             cerrar_jornada_olvidada(db, activa)
             db.commit()
         else:
@@ -176,7 +177,7 @@ def finalizar_jornada(
         raise HTTPException(400, "No tienes una jornada activa.")
 
     jornada.estado = models.EstadoJornada.finalizada
-    jornada.finalizado_en = datetime.utcnow()
+    jornada.finalizado_en = ahora_utc()
     # Si la app no pudo tomar un GPS al cerrar, no se bloquea el cierre: se usa
     # el último punto del recorrido, y si ni eso hay, el de inicio.
     if data.lat is not None and data.lng is not None:

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 from typing import Optional, List
 
+from ..tiempo import ahora_utc
 from ..database import get_db
 from .. import models, schemas
 from ..config import settings
@@ -217,7 +218,7 @@ def completar_orden_retiro(
     orden.retiro_patchcord = data.retiro_patchcord
     orden.observaciones = data.observaciones
     orden.estado = models.EstadoOrdenRetiro.completado
-    orden.fecha_retiro = datetime.utcnow()
+    orden.fecha_retiro = ahora_utc()
     db.commit()
     # Despedida al cliente. Se espera la respuesta del bot (es un solo mensaje)
     # para poder decirle al técnico en el acto si llegó o no; que falle no

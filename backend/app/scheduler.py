@@ -9,6 +9,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.orm import Session, joinedload
 
+from .tiempo import ahora_utc
 from . import models
 from .billing import monto_mensual
 from .config import settings
@@ -245,7 +246,7 @@ async def job_cerrar_jornadas_olvidadas():
     def _barrer() -> int:
         db = SessionLocal()
         try:
-            limite = datetime.utcnow() - timedelta(hours=HORAS_AUTOCIERRE)
+            limite = ahora_utc() - timedelta(hours=HORAS_AUTOCIERRE)
             viejas = db.query(models.JornadaVendedor).filter(
                 models.JornadaVendedor.estado == models.EstadoJornada.activa,
                 models.JornadaVendedor.iniciado_en < limite,

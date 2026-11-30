@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 from typing import Optional, List
 
+from ..tiempo import ahora_utc
 from ..database import get_db
 from .. import models, schemas
 from .auth import get_current_user, require_roles, zonas_asignadas
@@ -307,7 +308,7 @@ async def resolver_averia(
     averia.diagnostico_solucion = data.diagnostico_solucion
     averia.potencia_optica_dbm = data.potencia_optica_dbm
     averia.estado = models.EstadoAveria.resuelta
-    averia.fecha_atencion = datetime.utcnow()
+    averia.fecha_atencion = ahora_utc()
 
     if averia.cliente_id and (onu_vieja or onu_nueva):
         partes = []

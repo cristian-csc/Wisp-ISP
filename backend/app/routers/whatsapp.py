@@ -7,6 +7,7 @@ import httpx
 import logging
 from datetime import date, datetime
 
+from ..tiempo import ahora_utc
 from ..database import get_db, SessionLocal
 from .. import models, schemas
 from .auth import require_roles
@@ -335,7 +336,7 @@ async def _ejecutar_mensaje_masivo(mensaje_masivo_id: int):
                 envio.estado = models.EstadoEnvioMasivo.fallido
                 envio.error = str(e)
                 campania.fallidos += 1
-            envio.enviado_en = datetime.utcnow()
+            envio.enviado_en = ahora_utc()
             db.commit()
 
             if i < len(envios) - 1:
@@ -344,7 +345,7 @@ async def _ejecutar_mensaje_masivo(mensaje_masivo_id: int):
         db.refresh(campania)
         if campania.estado != models.EstadoMensajeMasivo.cancelado:
             campania.estado = models.EstadoMensajeMasivo.completado
-        campania.finalizado_en = datetime.utcnow()
+        campania.finalizado_en = ahora_utc()
         db.commit()
     finally:
         db.close()

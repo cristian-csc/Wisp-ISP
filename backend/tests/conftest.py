@@ -1,16 +1,21 @@
 """
 Configuración compartida para todos los tests.
-Usa SQLite en memoria — no requiere PostgreSQL ni Docker.
+
+Corre contra PostgreSQL, no contra SQLite. El motivo está escrito en
+tests/basedatos.py: con SQLite la suite en verde dejaba de significar lo que
+parecía — tipos distintos, columnas con zona que vuelven sin zona,
+restricciones que no existen y `with_for_update()` que no bloquea nada.
+
+Hace falta PostgreSQL levantado:  docker compose up -d postgres
 """
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 from datetime import date
 
 from app.database import Base, get_db
+from tests import basedatos
 from app.routers.auth import get_current_user
 from app.routers import auth as auth_router
 from app.routers import pagos as pagos_router
@@ -26,15 +31,12 @@ from app.routers import jornadas as jornadas_router
 from app import acceso, mensajeria, models
 from app.config import settings
 
-# ── Base de datos en memoria ──────────────────────────────────────────────────
+# ── La base de datos de las pruebas ──────────────────────────────────────────
+# El motor se monta una sola vez al cargar conftest: crear la base y el
+# esquema 270 veces en PostgreSQL tarda minutos. Entre pruebas se vacían las
+# tablas (ver reset_db más abajo).
 
-SQLITE_URL = "sqlite:///:memory:"
-
-engine_test = create_engine(
-    SQLITE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
+engine_test = basedatos.preparar_motor()
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine_test)
 
 
@@ -200,12 +202,55 @@ def make_auth_app() -> FastAPI:
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
+def _sembrar_mock_user() -> None:
+    """Mete MOCK_USER en la tabla `usuarios` de verdad.
+
+    Hasta el 2026-11-30 MOCK_USER era solo un objeto en memoria con id=99 y
+    nunca existio como fila. Con SQLite eso no daba problema porque SQLite no
+    exige las claves ajenas si no se le activan a mano (PRAGMA
+    foreign_keys=ON), asi que todo lo que las pruebas escribian a nombre del
+    usuario de la sesion —historial de pagos, gastos, unidades, jornadas—
+    apuntaba a un usuario inexistente y pasaba igual.
+
+    En PostgreSQL las claves ajenas son de verdad: 51 pruebas se cayeron con
+    ForeignKeyViolation en cuanto la suite se mudo. No eran 51 problemas
+    nuevos, era esta linea que faltaba, y mientras falto esas 51 pruebas
+    comprobaban su asunto contra una restriccion que no se estaba aplicando.
+
+    TRUNCATE ... RESTART IDENTITY deja la secuencia de ids en 1, y meter el 99
+    a mano no la mueve, asi que los usuarios que creen las pruebas siguen
+    saliendo 1, 2, 3... sin chocar.
+    """
+    sesion = TestingSessionLocal()
+    try:
+        sesion.add(models.Usuario(
+            id=MOCK_USER.id,
+            nombre=MOCK_USER.nombre,
+            email=MOCK_USER.email,
+            hashed_password=MOCK_USER.hashed_password,
+            rol=MOCK_USER.rol,
+            activo=True,
+        ))
+        sesion.commit()
+    finally:
+        sesion.close()
+
+
 @pytest.fixture(autouse=True)
 def reset_db():
-    """Recrea las tablas antes de cada test y las elimina al terminar."""
-    Base.metadata.create_all(bind=engine_test)
+    """Deja la base vacía antes de cada prueba.
+
+    Antes esto era create_all() + drop_all() en cada prueba, que con SQLite
+    en memoria costaba nada. En PostgreSQL son 45 tablas con sus índices y
+    restricciones: hacerlo 270 veces tarda minutos. TRUNCATE deja el mismo
+    estado —tablas vacías y contadores de id en 1— en milisegundos.
+
+    Va antes de la prueba y no después, para que una prueba que falle deje la
+    base como estaba para mirarla.
+    """
+    basedatos.vaciar(engine_test)
+    _sembrar_mock_user()
     yield
-    Base.metadata.drop_all(bind=engine_test)
 
 
 @pytest.fixture

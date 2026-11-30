@@ -11,6 +11,7 @@ import re
 import paramiko
 import httpx
 
+from ..tiempo import a_utc, ahora_utc
 from ..database import get_db
 from .. import models, schemas, lineas
 from .auth import (
@@ -834,7 +835,7 @@ def aprobar_cliente(
 
     cliente.estado = models.EstadoCliente.aprobado
     cliente.aprobado_por_id = current_user.id
-    cliente.fecha_aprobacion = datetime.utcnow()
+    cliente.fecha_aprobacion = ahora_utc()
 
     historial = models.Historial(
         cliente_id=cliente.id,
@@ -1332,7 +1333,11 @@ def completar_datos_de_instalacion(
 # generó, la notificación desaparece sola.
 
 def _sin_tz(dt: Optional[datetime]) -> Optional[datetime]:
-    return dt.replace(tzinfo=None) if dt and dt.tzinfo else dt
+    """Se conserva el nombre por los sitios que ya lo llaman, pero ya no
+    quita la zona: la pone. Quitarla era el apano de siempre para que un
+    valor de PostgreSQL (con zona) se pudiera comparar con uno de
+    datetime.utcnow() (sin zona); ahora los dos lados llevan zona."""
+    return a_utc(dt)
 
 
 @router.get("/resumen-estados")
@@ -1378,7 +1383,7 @@ def get_notificaciones(
         require_roles(models.RolUsuario.admin, models.RolUsuario.atencion_cliente)
     ),
 ):
-    ahora = datetime.utcnow()
+    ahora = ahora_utc()
     hace_7_dias = date.today() - timedelta(days=7)
     hace_14_dias = ahora - timedelta(days=14)
     hace_24_horas = ahora - timedelta(hours=24)
