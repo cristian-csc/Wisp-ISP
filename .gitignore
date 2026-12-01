@@ -21,6 +21,24 @@ MANUAL_PRIVADO_*.md
 AUDITORIA_SEGURIDAD.md
 REVISION_PRODUCCION.md
 
+# Endurecimiento (2026-12-01): estos informes se generan seguido y con nombres
+# distintos. Git en Linux distingue mayúsculas de minúsculas, así que se cubren
+# ambas y cualquier sufijo, para que no se cuele una variante por el nombre
+# (AUDITORIA_SEGURIDAD_v2.md, auditoria_2.md, revision_produccion_nov.md…).
+AUDITORIA*.md
+auditoria*.md
+Auditoria*.md
+REVISION_PRODUCCION*.md
+revision_produccion*.md
+manual_privado_*.md
+*HALLAZGOS*.md
+*hallazgos*.md
+
+# Red de seguridad definitiva: todo lo que se deje en esta carpeta queda fuera
+# de git por diseño. Para cualquier documento privado (auditorías, manuales,
+# notas internas), déjalo aquí y nunca habrá que preocuparse por el nombre.
+/_privado/
+
 # Claves y certificados — nunca, bajo ningún nombre.
 *.pem
 *.key
