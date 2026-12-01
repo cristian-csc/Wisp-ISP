@@ -1,49 +1,49 @@
 /**
  * Servicio de WhatsApp de WISP.
  *
- * Habla el protocolo de WhatsApp directamente por WebSocket (Baileys), sin
- * navegador. Antes usaba whatsapp-web.js, que automatiza un Chromium completo:
- * en el servidor de la oficina eso eran 1,17 GB de memoria y 176 procesos con
- * 8 minutos encendido, suficiente para poner lento el equipo entero y tumbar
- * el túnel de Cloudflare.
+ * Automatiza un Chromium real con whatsapp-web.js. Se volvió a este motor
+ * porque, en el servidor nuevo de la oficina (HP EliteDesk, 4 núcleos y 16 GB),
+ * aguanta conectado días sin caerse —al contrario que Baileys, que en este
+ * despliegue se quedaba en bucles de reconexión (timedOut 408) y había que
+ * re-escanear el QR cada pocas horas—. Chromium consume más (del orden de
+ * ~1 GB), pero en esta máquina sobra memoria; el precio se paga en RAM a cambio
+ * de estabilidad, que es justo lo que hacía falta.
  *
- * La interfaz HTTP es EXACTAMENTE la misma que antes (/salud, /status, /qr,
- * /send, /send-file, cabecera X-API-Token): el backend y el panel no se
- * enteran del cambio.
+ * La interfaz HTTP es EXACTAMENTE la misma de siempre (/salud, /status, /qr,
+ * /send, /send-file, cabecera X-API-Token): el backend y el panel no se enteran
+ * del cambio de motor.
  *
- * Aviso que conviene no olvidar: Baileys, igual que whatsapp-web.js, es una
- * librería no oficial. El riesgo de que WhatsApp bloquee el número no baja por
- * cambiar de una a otra; lo que baja es el consumo del servidor.
+ * Aviso que conviene no olvidar: whatsapp-web.js, igual que Baileys, es una
+ * librería no oficial. El riesgo de que WhatsApp bloquee el número no desaparece
+ * por el motor; lo que cambia es la estabilidad de la sesión en este servidor.
  */
 const express = require('express')
+const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js')
 const qrcode = require('qrcode')
-const pino = require('pino')
 const fs = require('fs')
 const path = require('path')
 
 const { exigirToken, middlewareToken } = require('./auth')
 
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  fetchLatestBaileysVersion,
-  DisconnectReason,
-} = require('@whiskeysockets/baileys')
-
 const app = express()
+// El recibo en PDF viaja en base64 dentro del JSON; con el límite por defecto
+// de Express (100 kb) un adjunto lo rebotaría. 25 mb cubre cualquier recibo.
 app.use(express.json({ limit: '25mb' }))
 
 const PORT = process.env.PORT || 3001
 // Por defecto escucha SOLO en la propia máquina. Quien alcance este puerto
 // puede pedir el QR de vinculación y escribir como la empresa.
 const BIND_HOST = process.env.BIND_HOST || '127.0.0.1'
-// Carpeta de la sesión, en un volumen de Docker para que sobreviva a los
-// reinicios y no haya que escanear el QR cada vez.
-const SESSION_PATH = process.env.SESSION_PATH || '/app/sesion'
+// El Chromium del sistema que instala el Dockerfile (no el que trae Puppeteer).
+const CHROMIUM = process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium'
+// La sesión vinculada, en un volumen de Docker para no re-escanear el QR en
+// cada reinicio. Misma variable (SESSION_PATH) y mismo punto de montaje que
+// usaba Baileys, para no tener que tocar el docker-compose.
+const AUTH_PATH = process.env.SESSION_PATH || '/app/sesion'
 
-// Clave compartida con el backend. Toda petición debe traerla en la cabecera
-// X-API-Token. Si no está configurada el servicio NO arranca, en vez de
-// quedarse abierto hasta que alguien se acuerde: ver auth.js.
+// La credencial compartida con el backend. Si falta, el servicio NO arranca
+// (falla cerrado): sin ella cualquiera que alcance el puerto podría pedir el QR
+// y escribir como la empresa. Ver auth.js.
 let API_TOKEN
 try {
   API_TOKEN = exigirToken(process.env)
@@ -55,39 +55,15 @@ try {
 
 app.use(middlewareToken(API_TOKEN))
 
-// Sonda para saber si el servicio está vivo sin revelar nada.
+// Sonda de vida, sin token y sin revelar nada de la sesión (auth.js la exime).
 app.get('/salud', (req, res) => res.json({ ok: true }))
 
-/* ── Estado de la conexión ──────────────────────────────────────────── */
-
-let qrDataUrl = null
-let isConnected = false
-let connectedPhone = null
-let sock = null
-// Evita que dos reconexiones a la vez levanten dos sockets contra WhatsApp.
-let arrancando = false
-
-// Cuántas veces seguidas se cerró la conexión SIN llegar a conectar. Se pone a
-// cero cada vez que se logra 'open'. Sirve para detectar la sesión corrupta:
-// cuando una sesión que YA estaba vinculada deja de valer, WhatsApp no siempre
-// manda un 'loggedOut' limpio — a veces solo se cae con timedOut (408) una y
-// otra vez, y el bot reintentaría eternamente con credenciales muertas sin
-// mostrar nunca un QR. Pasado este tope, se da la sesión por perdida. (Un
-// servidor recién arrancado sin sesión también cuenta cierres, pero ahí no hay
-// nada que borrar: la escalada solo actúa si la sesión estaba vinculada.)
-let cierresSeguidos = 0
-const MAX_CIERRES_SIN_CONECTAR = 5
-
-// Red de seguridad contra caídas del proceso.
-//
-// Baileys lanza errores desde sus tareas internas asíncronas que NO pasan por
-// connection.update. El más común: "Connection Closed" (código 428) cuando pide
-// un reintento de descifrado (los "Bad MAC") justo mientras el socket se está
-// cerrando. Sin esto, ese error sube como excepción/rechazo sin capturar y MATA
-// el proceso entero: Docker reinicia el contenedor, se pierde la sesión y toca
-// re-escanear el QR —exactamente el bucle que se vio en producción—. Con esto se
-// registra y el bot sigue vivo; la reconexión normal (connection.update 'close')
-// se encarga de volver a levantar el socket cuando haga falta.
+/* ── Red de seguridad contra caídas del proceso ─────────────────────────────
+ * Puppeteer y whatsapp-web.js lanzan errores desde tareas internas asíncronas
+ * que no siempre pasan por un manejador. Sin esto, uno de esos errores sube sin
+ * capturar y MATA el proceso: Docker reinicia el contenedor y, si la sesión
+ * estaba escribiéndose, puede quedar a medias. Con esto se registra y el bot
+ * sigue vivo; la reconexión normal se encarga de volver a levantar el cliente. */
 process.on('unhandledRejection', (err) => {
   console.warn('Promesa sin capturar (ignorada, el bot sigue):', err?.message || err)
 })
@@ -95,169 +71,146 @@ process.on('uncaughtException', (err) => {
   console.warn('Excepción no capturada (ignorada, el bot sigue):', err?.message || err)
 })
 
-/** Borra la sesión guardada. Se usa solo cuando WhatsApp dice que la sesión
- *  ya no vale (cerraron sesión desde el celular, o caducó): conservarla
- *  dejaría al bot reintentando para siempre con credenciales muertas, sin
- *  llegar a mostrar un QR nuevo.
- *
- *  Se borra el CONTENIDO de la carpeta, nunca la carpeta.
- *
- *  SESSION_PATH es el punto de montaje de un volumen de Docker: un sistema de
- *  archivos distinto, montado ahí dentro. Un punto de montaje no se puede
- *  borrar desde dentro del contenedor — el sistema responde EBUSY, haga lo
- *  que haga el código. Antes esta función intentaba borrar la carpeta entera
- *  y por eso fallaba SIEMPRE, no en algún caso raro.
- *
- *  Y el fallo no era inofensivo: las credenciales muertas se quedaban en su
- *  sitio, al reintentar WhatsApp volvía a rechazarlas, se intentaba borrar
- *  otra vez, y el servicio giraba en ese bucle sin llegar nunca a mostrar un
- *  QR. Así se quedó sin WhatsApp el servidor de producción. */
-function borrarSesion() {
+/* ── Estado de la conexión ──────────────────────────────────────────────── */
+
+let qrDataUrl = null
+let isConnected = false
+let connectedPhone = null
+let client = null
+
+/* Chromium deja candados (SingletonLock…) dentro del perfil cuando no se cierra
+ * limpio —un corte de luz, un kill—. Si quedan, el siguiente arranque cree que
+ * ya hay un navegador abierto y no levanta. Se borran antes de iniciar: son
+ * archivos de bloqueo, no datos de la sesión, así que borrarlos no desvincula. */
+function cleanChromiumLocks() {
+  const candados = ['SingletonLock', 'SingletonSocket', 'SingletonCookie']
   try {
-    const dentro = fs.readdirSync(SESSION_PATH)
-    for (const nombre of dentro) {
-      fs.rmSync(path.join(SESSION_PATH, nombre), { recursive: true, force: true })
-    }
-    const quedan = fs.readdirSync(SESSION_PATH).length
-    if (quedan) {
-      // Si algo sobrevive, decirlo: callarlo es lo que escondió el problema
-      // la vez anterior.
-      console.error(`Sesión borrada a medias: quedan ${quedan} archivo(s) en ${SESSION_PATH}`)
-    } else {
-      console.log(`Sesión borrada (${dentro.length} archivo(s)): hay que volver a escanear el QR`)
-    }
-  } catch (e) {
-    console.error('No se pudo borrar la sesión:', e.message)
-  }
-}
-
-async function iniciar() {
-  if (arrancando) return
-  arrancando = true
-
-  try {
-    fs.mkdirSync(SESSION_PATH, { recursive: true })
-    const { state, saveCreds } = await useMultiFileAuthState(SESSION_PATH)
-
-    // La versión del protocolo que usa WhatsApp Web cambia cada tanto. Se
-    // consulta al arrancar; si no hay internet en ese momento, Baileys usa la
-    // que trae de fábrica en vez de quedarse sin arrancar.
-    let version
-    try {
-      ({ version } = await fetchLatestBaileysVersion())
-    } catch {
-      console.warn('No se pudo consultar la versión de WhatsApp — se usa la incluida')
-    }
-
-    sock = makeWASocket({
-      version,
-      auth: state,
-      // Sin esto Baileys escribe cientos de líneas por minuto y llena el log.
-      logger: pino({ level: 'silent' }),
-      // No marcar el teléfono como "en línea": así las notificaciones siguen
-      // llegando al celular de la empresa como siempre.
-      markOnlineOnConnect: false,
-      // Lo que se ve en "Dispositivos vinculados" del celular.
-      browser: ['WISP Control', 'Chrome', '1.0.0'],
-    })
-
-    sock.ev.on('creds.update', saveCreds)
-
-    sock.ev.on('connection.update', async (update) => {
-      const { connection, lastDisconnect, qr } = update
-
-      if (qr) {
+    const entradas = fs.readdirSync(AUTH_PATH)
+    for (const entrada of entradas) {
+      const dir = path.join(AUTH_PATH, entrada)
+      for (const candado of candados) {
         try {
-          qrDataUrl = await qrcode.toDataURL(qr)
-          console.log('QR generado — escanear desde el panel, en Configuración → WhatsApp')
-        } catch (e) {
-          console.error('Error generando el QR:', e.message)
-        }
-        isConnected = false
+          fs.unlinkSync(path.join(dir, candado))
+          console.log(`Candado de Chromium eliminado: ${path.join(dir, candado)}`)
+        } catch {}
       }
-
-      if (connection === 'open') {
-        isConnected = true
-        qrDataUrl = null
-        cierresSeguidos = 0
-        connectedPhone = (sock.user?.id || '').split(':')[0] || 'activo'
-        console.log(`WhatsApp conectado ✓ (${connectedPhone})`)
-      }
-
-      if (connection === 'close') {
-        isConnected = false
-        connectedPhone = null
-        arrancando = false
-
-        const codigo = lastDisconnect?.error?.output?.statusCode
-        // El motivo legible de la caída. Antes solo se decía "la sesión ya no
-        // es válida" sin el código, y por eso no se podía saber por qué se caía
-        // cada tantas horas: si WhatsApp expulsaba el dispositivo (loggedOut),
-        // si las credenciales se corrompían (badSession) o si otra sesión tomó
-        // el número (connectionReplaced). Docker ya pone la hora en el log.
-        const NOMBRES = {
-          [DisconnectReason.loggedOut]: 'loggedOut (401) — WhatsApp cerró la sesión (desde el celular o por su control de dispositivos)',
-          [DisconnectReason.badSession]: 'badSession (500) — credenciales corruptas',
-          [DisconnectReason.connectionReplaced]: 'connectionReplaced (440) — otra sesión tomó el número',
-          [DisconnectReason.connectionClosed]: 'connectionClosed (428) — corte de conexión',
-          [DisconnectReason.connectionLost]: 'connectionLost (408) — se perdió la red',
-          [DisconnectReason.restartRequired]: 'restartRequired (515) — reinicio normal tras vincular',
-          [DisconnectReason.timedOut]: 'timedOut (408) — sin respuesta (QR sin escanear o red lenta)',
-          [DisconnectReason.multideviceMismatch]: 'multideviceMismatch (411)',
-        }
-        const motivo = NOMBRES[codigo] || `código ${codigo ?? 'desconocido'}`
-
-        // Si la sesión murió de verdad hay que re-escanear; si fue la red, se
-        // reconecta con la misma sesión guardada.
-        const sesionMuerta =
-          codigo === DisconnectReason.loggedOut ||
-          codigo === DisconnectReason.badSession
-
-        // Sesión que estaba vinculada y se cae una y otra vez sin conectar: la
-        // damos por corrupta aunque WhatsApp no mande un 'loggedOut' limpio.
-        // Solo si HABÍA sesión (registered): si no, los cierres son el QR sin
-        // escanear y hay que seguir mostrándolo, no borrar nada.
-        cierresSeguidos += 1
-        const estabaVinculada = state.creds?.registered === true
-        const sesionAgotada =
-          estabaVinculada && cierresSeguidos >= MAX_CIERRES_SIN_CONECTAR
-
-        if (sesionMuerta || sesionAgotada) {
-          const porque = sesionMuerta
-            ? motivo
-            : `${motivo} — ${cierresSeguidos} intentos seguidos sin conectar`
-          console.log(`SESIÓN PERDIDA — ${porque}. Se borra; hay que volver a escanear el QR.`)
-          qrDataUrl = null
-          cierresSeguidos = 0
-          borrarSesion()
-          setTimeout(iniciar, 2000)
-        } else {
-          console.log(`Conexión cerrada — ${motivo}. Reconectando con la sesión guardada…`)
-          setTimeout(iniciar, 5000)
-        }
-      }
-    })
-  } catch (e) {
-    arrancando = false
-    console.error('Error al iniciar:', e.message)
-    setTimeout(iniciar, 15000)
-  }
+    }
+  } catch {}
 }
 
-/* ── Utilidades de envío ────────────────────────────────────────────── */
+function initClient() {
+  fs.mkdirSync(AUTH_PATH, { recursive: true })
+  cleanChromiumLocks()
+
+  client = new Client({
+    authStrategy: new LocalAuth({ dataPath: AUTH_PATH }),
+    puppeteer: {
+      executablePath: CHROMIUM,
+      headless: true,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-zygote',
+        '--single-process',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-default-apps',
+        '--disable-sync',
+        '--disable-translate',
+        '--disable-background-timer-throttling',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+        '--disable-breakpad',
+        '--disable-client-side-phishing-detection',
+        '--disable-component-update',
+        '--disable-domain-reliability',
+        '--disable-hang-monitor',
+        '--disable-ipc-flooding-protection',
+        '--disable-popup-blocking',
+        '--metrics-recording-only',
+        '--mute-audio',
+        '--no-default-browser-check',
+        '--safebrowsing-disable-auto-update',
+        '--password-store=basic',
+        '--use-mock-keychain',
+      ],
+    },
+  })
+
+  client.on('qr', async (qr) => {
+    console.log('QR generado — escanear desde el panel, en Configuración → WhatsApp')
+    try {
+      qrDataUrl = await qrcode.toDataURL(qr)
+    } catch (e) {
+      console.error('Error generando el QR:', e.message)
+    }
+    isConnected = false
+  })
+
+  client.on('ready', () => {
+    isConnected = true
+    qrDataUrl = null
+    connectedPhone = client.info?.wid?.user || 'activo'
+    console.log(`WhatsApp conectado ✓ (${connectedPhone})`)
+  })
+
+  client.on('auth_failure', (msg) => {
+    console.error('Fallo de autenticación:', msg)
+    isConnected = false
+  })
+
+  client.on('disconnected', (motivo) => {
+    console.log(`WhatsApp desconectado: ${motivo}. Reiniciando el cliente…`)
+    isConnected = false
+    connectedPhone = null
+    qrDataUrl = null
+    // destroy() cierra el Chromium viejo; si no, se acumulan navegadores
+    // zombis en cada reconexión hasta agotar la memoria.
+    try { client.destroy().catch(() => {}) } catch {}
+    setTimeout(initClient, 8000)
+  })
+
+  client.initialize().catch((err) => {
+    console.error('Error al inicializar:', err.message)
+    setTimeout(initClient, 15000)
+  })
+}
+
+/* Si un error de Puppeteer deja el cliente inservible (el navegador se cerró,
+ * el frame se soltó), no sirve de nada reintentar sobre el mismo: hay que
+ * rehacerlo. Se detecta por el mensaje y se reinicia. */
+function esErrorDePuppeteer(err) {
+  const m = err?.message || ''
+  return (
+    m.includes('detached Frame') ||
+    m.includes('Target closed') ||
+    m.includes('Session closed') ||
+    m.includes('Protocol error') ||
+    m.includes('Execution context was destroyed')
+  )
+}
+
+function reiniciarPorPuppeteer(err) {
+  console.error('Error de Puppeteer, reiniciando el cliente de WhatsApp:', err.message)
+  isConnected = false
+  connectedPhone = null
+  try { client.destroy().catch(() => {}) } catch {}
+  setTimeout(initClient, 5000)
+}
 
 /** El número tal como lo espera WhatsApp, y la comprobación de que existe.
- *  Devuelve el jid, o null si ese número no tiene WhatsApp. Es el equivalente
- *  al getNumberId() de antes. */
-async function jidDe(phone) {
+ *  getNumberId() además devuelve el chatId real, que maneja bien los LID. */
+async function chatIdDe(phone) {
   const numero = String(phone).replace(/[^0-9]/g, '')
   const completo = numero.startsWith('51') ? numero : `51${numero}`
-  const [resultado] = await sock.onWhatsApp(completo)
-  if (!resultado?.exists) return { jid: null, completo }
-  return { jid: resultado.jid, completo }
+  const id = await client.getNumberId(completo)
+  return { id, completo }
 }
 
-/* ── Endpoints ──────────────────────────────────────────────────────── */
+/* ── Endpoints ──────────────────────────────────────────────────────────── */
 
 app.get('/status', (req, res) => {
   res.json({
@@ -278,13 +231,14 @@ app.post('/send', async (req, res) => {
   if (!phone || !message) return res.status(400).json({ error: 'Faltan: phone y message' })
 
   try {
-    const { jid, completo } = await jidDe(phone)
-    if (!jid) return res.status(404).json({ error: `El número ${completo} no tiene WhatsApp` })
+    const { id, completo } = await chatIdDe(phone)
+    if (!id) return res.status(404).json({ error: `El número ${completo} no tiene WhatsApp` })
 
-    await sock.sendMessage(jid, { text: message })
-    res.json({ ok: true, to: jid })
+    await client.sendMessage(id._serialized, message)
+    res.json({ ok: true, to: id._serialized })
   } catch (err) {
-    console.error('Error enviando texto:', err.message)
+    if (esErrorDePuppeteer(err)) reiniciarPorPuppeteer(err)
+    else console.error('Error enviando texto:', err.message)
     res.status(500).json({ error: err.message })
   }
 })
@@ -299,23 +253,20 @@ app.post('/send-file', async (req, res) => {
   }
 
   try {
-    const { jid, completo } = await jidDe(phone)
-    if (!jid) return res.status(404).json({ error: `El numero ${completo} no tiene WhatsApp` })
+    const { id, completo } = await chatIdDe(phone)
+    if (!id) return res.status(404).json({ error: `El número ${completo} no tiene WhatsApp` })
 
-    await sock.sendMessage(jid, {
-      document: Buffer.from(base64, 'base64'),
-      mimetype: mimetype || 'application/pdf',
-      fileName: filename,
-      caption: caption || '',
-    })
-    res.json({ ok: true, to: jid, filename })
+    const media = new MessageMedia(mimetype || 'application/pdf', base64, filename)
+    await client.sendMessage(id._serialized, media, { caption: caption || '' })
+    res.json({ ok: true, to: id._serialized, filename })
   } catch (err) {
-    console.error('Error enviando archivo:', err.message)
+    if (esErrorDePuppeteer(err)) reiniciarPorPuppeteer(err)
+    else console.error('Error enviando archivo:', err.message)
     res.status(500).json({ error: err.message })
   }
 })
 
 app.listen(PORT, BIND_HOST, () => {
   console.log(`WhatsApp API escuchando en ${BIND_HOST}:${PORT}`)
-  iniciar()
+  initClient()
 })
