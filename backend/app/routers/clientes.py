@@ -1126,13 +1126,22 @@ def instalar_cliente(
         monto = monto_mensual(cliente, plan)
         _etq = lineas.etiqueta(cliente.linea)
         linea_txt = f"📍 *{_etq.capitalize()}* ({cliente.usuario_pppoe})\n" if _etq else ""
+        # Mismas fechas que el recibo en PDF: el día de pago es el de la
+        # activación, topado al ≤25 o al 1 (nunca el 29/30/31), y el día de
+        # corte es el de pago más los días de gracia. Así el mensaje y el recibo
+        # dicen exactamente lo mismo y no vuelve a salir un "día 32".
+        base = cliente.fecha_ultima_activacion or cliente.fecha_instalacion
+        dia_pago = dia_de_pago(base)
+        dia_corte = dia_pago + settings.DIAS_GRACIA
         msg = (
             f"🟢 *WISP* — Servicio Activado\n\n"
             f"Hola *{nombre}* 🎉, tu instalación se completó y tu servicio ya está *activo*.\n\n"
             f"{linea_txt}"
             f"📶 Plan: *{plan.nombre if plan else 'Internet'}*\n"
             f"💰 Cuota mensual: *S/ {monto:.2f}*\n"
-            f"📆 Próximo vencimiento: *{cliente.fecha_vencimiento.strftime('%d/%m/%Y')}*\n\n"
+            f"📅 Día de pago: *{dia_pago} de cada mes*\n"
+            f"✂️ Día de corte: *{dia_corte} de cada mes* (tienes {settings.DIAS_GRACIA} días de gracia)\n"
+            f"📆 Tu primer pago vence el *{cliente.fecha_vencimiento.strftime('%d/%m/%Y')}*.\n\n"
             f"_WISP — Internet para todos_ 🌐"
         )
         _wa_send(phone, msg)
