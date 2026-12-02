@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, TextInput, Keyboard } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -67,11 +67,15 @@ export function UbicacionPickerModal({ visible, coordsIniciales, onCancel, onCon
   const [centroInicial, setCentroInicial] = useState<Coords | null>(coordsIniciales);
   const [actual, setActual] = useState<Coords | null>(coordsIniciales);
   const [buscandoGps, setBuscandoGps] = useState(false);
+  const [coordTexto, setCoordTexto] = useState('');
+  const [avisoCoord, setAvisoCoord] = useState<string | null>(null);
   const webViewRef = useRef<WebView>(null);
 
   useEffect(() => {
     if (!visible) return;
     setActual(coordsIniciales);
+    setCoordTexto('');
+    setAvisoCoord(null);
     if (coordsIniciales) {
       setCentroInicial(coordsIniciales);
       return;
@@ -107,6 +111,30 @@ export function UbicacionPickerModal({ visible, coordsIniciales, onCancel, onCon
     } catch {}
   }
 
+  /** Mueve el pin al punto que la persona escribió o pegó (ej. copiado de
+   * Google Maps como "-15.5000, -70.1330"). Acepta coma o espacio entre los
+   * dos números y normaliza el signo menos "largo" que a veces copia Maps. */
+  function irACoordenadas() {
+    const limpio = coordTexto
+      .trim()
+      .replace(/[()]/g, '')
+      .replace(/[−–—]/g, '-');
+    const partes = limpio.split(/[,\s]+/).filter(Boolean);
+    const lat = Number(partes[0]);
+    const lng = Number(partes[1]);
+    if (
+      partes.length < 2 ||
+      !Number.isFinite(lat) || !Number.isFinite(lng) ||
+      lat < -90 || lat > 90 || lng < -180 || lng > 180
+    ) {
+      setAvisoCoord('Coordenadas no válidas. Ejemplo: -15.5000, -70.1330');
+      return;
+    }
+    setAvisoCoord(null);
+    Keyboard.dismiss();
+    webViewRef.current?.injectJavaScript(`moverA(${lat}, ${lng}); true;`);
+  }
+
   async function centrarEnMiGps() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -129,6 +157,29 @@ export function UbicacionPickerModal({ visible, coordsIniciales, onCancel, onCon
           <Ionicons name="hand-left-outline" size={14} color="#fff" />
           <Text style={s.hintText}>Toca o arrastra el pin hasta la vivienda del cliente</Text>
         </View>
+
+        {!buscandoGps && html ? (
+          <View style={s.coordBox}>
+            <View style={s.coordRow}>
+              <TextInput
+                style={s.coordInput}
+                value={coordTexto}
+                onChangeText={setCoordTexto}
+                placeholder="O pega las coordenadas: -15.5000, -70.1330"
+                placeholderTextColor="rgba(255,255,255,0.55)"
+                keyboardType="numbers-and-punctuation"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="go"
+                onSubmitEditing={irACoordenadas}
+              />
+              <TouchableOpacity style={s.coordBtn} onPress={irACoordenadas}>
+                <Ionicons name="arrow-forward" size={18} color={COLORS.white} />
+              </TouchableOpacity>
+            </View>
+            {avisoCoord ? <Text style={s.coordAviso}>{avisoCoord}</Text> : null}
+          </View>
+        ) : null}
 
         <TouchableOpacity style={s.gpsBtn} onPress={centrarEnMiGps}>
           <Ionicons name="locate" size={20} color={COLORS.dark} />
@@ -158,6 +209,21 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10,
   },
   hintText: { color: '#fff', fontSize: 12, fontWeight: '600', flex: 1 },
+  coordBox: { position: 'absolute', top: 64, left: 16, right: 16 },
+  coordRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  coordInput: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 10, color: '#fff', fontSize: 13,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)',
+  },
+  coordBtn: {
+    width: 44, height: 44, borderRadius: 10, backgroundColor: COLORS.dark,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  coordAviso: {
+    color: '#fff', fontSize: 11, marginTop: 6, alignSelf: 'flex-start',
+    backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6,
+  },
   gpsBtn: {
     position: 'absolute', right: 16, bottom: 104, width: 44, height: 44, borderRadius: 22,
     backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center',
