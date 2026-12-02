@@ -1141,7 +1141,7 @@ def instalar_cliente(
             f"💰 Cuota mensual: *S/ {monto:.2f}*\n"
             f"📅 Día de pago: *{dia_pago} de cada mes*\n"
             f"✂️ Día de corte: *{dia_corte} de cada mes* (tienes {settings.DIAS_GRACIA} días de gracia)\n"
-            f"📆 Tu primer pago vence el *{cliente.fecha_vencimiento.strftime('%d/%m/%Y')}*.\n\n"
+            f"📆 Mes a pagar: *{MESES[cliente.fecha_vencimiento.month]} {cliente.fecha_vencimiento.year}*\n\n"
             f"_WISP — Internet para todos_ 🌐"
         )
         _wa_send(phone, msg)
