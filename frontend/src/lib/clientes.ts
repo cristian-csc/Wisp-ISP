@@ -277,8 +277,13 @@ export async function completarDatosInstalacion(id: number, data: {
  *  secreto PPPoE al MikroTik. No hay papelera. El servidor lo rechaza si el
  *  cliente llegó a instalarse o si tiene algún pago — para ésos existe el
  *  retiro, que cierra el servicio y conserva el registro. */
-export async function deleteCliente(id: number): Promise<{ ok: boolean; mikrotik_ok: boolean }> {
-  const { data } = await api.delete(`/clientes/${id}`);
+export async function deleteCliente(
+  id: number,
+  conservarMikrotik = false,
+): Promise<{ ok: boolean; mikrotik_ok: boolean; mikrotik_conservado?: boolean }> {
+  const { data } = await api.delete(`/clientes/${id}`, {
+    params: { conservar_mikrotik: conservarMikrotik },
+  });
   return data;
 }
 

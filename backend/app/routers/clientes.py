@@ -1807,6 +1807,12 @@ def update_cliente(
 @router.delete("/{cliente_id}")
 def delete_cliente(
     cliente_id: int,
+    # Un cliente MIGRADO ya existía en el MikroTik antes que en el panel: su
+    # secreto PPPoE es el real que le da internet. Al limpiar del panel un
+    # migrado mal cargado (pendiente/aprobado, sin instalar) hay que dejar el
+    # router INTACTO — si no, el borrado le cortaría el servicio. Con esto, el
+    # panel borra solo su propio registro y no toca el router.
+    conservar_mikrotik: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
 ):
@@ -1870,13 +1876,16 @@ def delete_cliente(
     db.delete(cliente)
     db.commit()
 
-    # Eliminar secreto PPPoE del MikroTik
+    # Eliminar secreto PPPoE del MikroTik — salvo que se pida conservarlo (un
+    # migrado mal cargado: su secreto es el real y no se toca).
     mt_result = {"ok": False}
+    if conservar_mikrotik:
+        return {"ok": True, "mikrotik_ok": True, "mikrotik_conservado": True}
     if wg_ip:
         cmd = f'/ppp secret remove [find name="{usuario}"]'
         mt_result = _mikrotik_exec(wg_ip, [cmd])
 
-    return {"ok": True, "mikrotik_ok": mt_result["ok"]}
+    return {"ok": True, "mikrotik_ok": mt_result["ok"], "mikrotik_conservado": False}
 
 
 # ── Cortar servicio + MikroTik ────────────────────────────────────────────────

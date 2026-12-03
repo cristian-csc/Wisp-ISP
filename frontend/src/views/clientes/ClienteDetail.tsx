@@ -46,8 +46,6 @@ import {
   reactivarCliente,
   pausarCliente,
   updateCliente,
-  activarMigrado,
-  ipsDisponibles,
   deleteCliente,
   getCalendarioPagos,
   lineasDelTitular,
@@ -179,12 +177,6 @@ const ClienteDetail = () => {
   const [currentUser, setCurrentUser] = useState<Usuario | null>(null);
   const [aprobarOpen, setAprobarOpen] = useState(false);
   const [completarOpen, setCompletarOpen] = useState(false);
-  // Activar como migrado (sin técnico ni mensajes) desde la propia ficha, para
-  // los que ya estaban registrados antes de poder hacerlo al darlos de alta.
-  const [activarMigradoOpen, setActivarMigradoOpen] = useState(false);
-  const [migradoDiaPago, setMigradoDiaPago] = useState('');
-  const [migradoError, setMigradoError] = useState<string | null>(null);
-  const [activandoMigrado, setActivandoMigrado] = useState(false);
   const [rechazarOpen, setRechazarOpen] = useState(false);
   const [pausarOpen, setPausarOpen] = useState(false);
   const [cortarOpen, setCortarOpen] = useState(false);
@@ -326,39 +318,6 @@ const ClienteDetail = () => {
     setAprobarOpen(true);
   }
 
-  /** Deja al cliente migrado ACTIVO de una vez, sin técnico ni mensajes. Toma
-   *  sola la IP que ya tiene en el router (si contesta) y, si es de fibra y le
-   *  falta planta, abre enseguida el diálogo para registrar caja/borne/ONU. */
-  async function handleActivarMigrado() {
-    if (!cliente) return;
-    const d = Number(migradoDiaPago);
-    if (!Number.isInteger(d) || d < 1 || d > 31) {
-      setMigradoError('Indica el día de pago (un número del 1 al 31).');
-      return;
-    }
-    setActivandoMigrado(true);
-    setMigradoError(null);
-    try {
-      let ip: string | null = null;
-      try {
-        ip = (await ipsDisponibles(cliente.id)).sugerida;
-      } catch {
-        ip = null;
-      }
-      await activarMigrado(cliente.id, { dia_de_pago: d, ip_estatica: ip });
-      setActivarMigradoOpen(false);
-      await reload();
-      toast.success(`${cliente.nombre} activado como migrado`);
-      if (cliente.tipo_conexion === 'fibra_optica') {
-        setCompletarOpen(true);
-      }
-    } catch (err: any) {
-      setMigradoError(err?.response?.data?.detail ?? 'No se pudo activar el cliente.');
-    } finally {
-      setActivandoMigrado(false);
-    }
-  }
-
   async function handleRechazar() {
     await rechazarCliente(cliente!.id, motivo);
     setRechazarOpen(false);
@@ -403,11 +362,18 @@ const ClienteDetail = () => {
     if (!cliente) return;
     setBorrando(true);
     try {
-      const res = await deleteCliente(cliente.id);
-      toast.success('Cliente eliminado', {
-        description: res.mikrotik_ok
-          ? 'También se quitó su usuario PPPoE del MikroTik.'
-          : 'No se pudo quitar su usuario del MikroTik — revísalo a mano.',
+      // Un migrado ya existía en el router antes que en el panel: su secreto es
+      // el real que le da internet. Al quitarlo del panel NO se toca el router,
+      // para no cortarle el servicio. A un cliente nuevo mal cargado sí se le
+      // limpia el secreto (si llegó a crearse al aprobarlo).
+      const esMigrado = cliente.migrado === true;
+      const res = await deleteCliente(cliente.id, esMigrado);
+      toast.success(esMigrado ? 'Cliente quitado del panel' : 'Cliente eliminado', {
+        description: res.mikrotik_conservado
+          ? 'Su conexión en el router quedó intacta — no se le cortó el servicio.'
+          : res.mikrotik_ok
+            ? 'También se quitó su usuario PPPoE del MikroTik.'
+            : 'No se pudo quitar su usuario del MikroTik — revísalo a mano.',
       });
       navigate('/clientes');
     } catch (err: any) {
@@ -760,25 +726,9 @@ const ClienteDetail = () => {
                   onClick={() => setBorrarOpen(true)}
                 >
                   <Icon icon="tabler:trash" height={16} className="mr-1" />
-                  Eliminar
+                  {cliente.migrado ? 'Quitar del panel' : 'Eliminar'}
                 </Button>
               )}
-              {cliente.migrado &&
-                (cliente.estado === 'pendiente_aprobacion' || cliente.estado === 'aprobado') &&
-                puedeAprobar && (
-                  <Button
-                    variant="lightsuccess"
-                    className="rounded-md"
-                    onClick={() => {
-                      setMigradoDiaPago('');
-                      setMigradoError(null);
-                      setActivarMigradoOpen(true);
-                    }}
-                  >
-                    <Icon icon="tabler:bolt" height={16} className="mr-1" />
-                    Activar como migrado (sin técnico)
-                  </Button>
-                )}
               {cliente.estado === 'pendiente_aprobacion' && puedeAprobar && (
                 <>
                   <Button variant="lightsuccess" onClick={handleAprobar} className="rounded-md">
@@ -1483,51 +1433,6 @@ const ClienteDetail = () => {
       />
 
       <FormDialog
-        open={activarMigradoOpen}
-        onOpenChange={setActivarMigradoOpen}
-        title="Activar como migrado"
-        subtitle={cliente.nombre}
-        icon="tabler:bolt"
-        tone="success"
-        size="md"
-        footer={
-          <FormActions
-            onCancel={() => setActivarMigradoOpen(false)}
-            submitLabel="Activar sin técnico"
-            submitIcon="tabler:bolt"
-            onSubmit={handleActivarMigrado}
-            submitting={activandoMigrado}
-          />
-        }
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            Deja a este cliente <strong className="font-semibold text-foreground">activo de
-            inmediato</strong>, sin pasar por el técnico y sin enviarle ningún mensaje — ya venía
-            conectado en el sistema anterior. Después podrás registrar su caja, borne y equipo.
-          </p>
-          <FormField
-            label="Día de pago"
-            icon="tabler:calendar-dollar"
-            htmlFor="migradoDiaPago"
-            required
-            hint="El día del mes en que paga (1 a 31). Si es 26 o más, el sistema lo cobra el 1."
-          >
-            <Input
-              id="migradoDiaPago"
-              type="number"
-              min={1}
-              max={31}
-              value={migradoDiaPago}
-              onChange={(e) => setMigradoDiaPago(e.target.value)}
-              placeholder="Ej: 10"
-            />
-          </FormField>
-          {migradoError && <FormCallout tone="error">{migradoError}</FormCallout>}
-        </div>
-      </FormDialog>
-
-      <FormDialog
         open={rechazarOpen}
         onOpenChange={setRechazarOpen}
         title="Rechazar instalación"
@@ -1559,7 +1464,7 @@ const ClienteDetail = () => {
       <FormDialog
         open={borrarOpen}
         onOpenChange={setBorrarOpen}
-        title="Eliminar cliente"
+        title={cliente.migrado ? 'Quitar del panel' : 'Eliminar cliente'}
         subtitle={cliente.nombre}
         icon="tabler:trash"
         tone="error"
@@ -1567,7 +1472,7 @@ const ClienteDetail = () => {
           <FormActions
             onCancel={() => setBorrarOpen(false)}
             cancelLabel="No, conservarlo"
-            submitLabel="Sí, eliminar"
+            submitLabel={cliente.migrado ? 'Sí, quitar del panel' : 'Sí, eliminar'}
             submitIcon="tabler:trash"
             submitVariant="destructive"
             onSubmit={handleBorrar}
@@ -1575,16 +1480,33 @@ const ClienteDetail = () => {
           />
         }
       >
-        <FormCallout tone="error">
-          Esto no se puede deshacer. Desaparecen el cliente, su historial y sus
-          fotos, y se le quita el usuario PPPoE del MikroTik.
-        </FormCallout>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Se puede borrar porque nunca llegó a instalarse, así que no tiene
-          pagos ni servicio que perder. Si alguna vez vuelve, se registra de
-          nuevo —con otro número de cliente, porque los números no se
-          reutilizan—.
-        </p>
+        {cliente.migrado ? (
+          <>
+            <FormCallout tone="error">
+              Se quita del panel el cliente, su historial y sus fotos. <strong className="font-semibold">Su
+              conexión en el router NO se toca</strong> — no se le corta el servicio.
+            </FormCallout>
+            <p className="mt-3 text-sm text-muted-foreground">
+              Úsalo para limpiar un cliente migrado mal cargado. Como ya existía
+              en el router desde el sistema anterior, su internet sigue igual; solo
+              desaparece del panel. Luego puedes volver a cargarlo con «Migrar
+              cliente antiguo».
+            </p>
+          </>
+        ) : (
+          <>
+            <FormCallout tone="error">
+              Esto no se puede deshacer. Desaparecen el cliente, su historial y sus
+              fotos, y se le quita el usuario PPPoE del MikroTik.
+            </FormCallout>
+            <p className="mt-3 text-sm text-muted-foreground">
+              Se puede borrar porque nunca llegó a instalarse, así que no tiene
+              pagos ni servicio que perder. Si alguna vez vuelve, se registra de
+              nuevo —con otro número de cliente, porque los números no se
+              reutilizan—.
+            </p>
+          </>
+        )}
       </FormDialog>
 
       {/* Editar cliente */}
