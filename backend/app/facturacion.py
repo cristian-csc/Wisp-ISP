@@ -58,22 +58,29 @@ def sumar_meses(desde: date, meses: int, dia: int) -> date:
 def primer_vencimiento(activacion: date) -> date:
     """Cuándo vence el primer mes de un cliente recién activado.
 
-    Un mes de servicio, no treinta días: instalar el 31 de enero y sumar 30
-    da el 2 de marzo, y a partir de ahí el cliente ya no paga el día que le
-    dijeron. Con "el mismo día del mes siguiente" la fecha es la misma
-    siempre.
+    El cliente paga por adelantado el servicio, y el mes de la instalación SÍ
+    se cobra. Hay dos casos, según el día en que se activó:
 
-    El mes de la activación es cortesía: solo se regalan los días sueltos que
-    van desde que se activó hasta su primer día de pago. El primer mes que
-    paga es el siguiente —el mismo día, un mes después—.
+    • Del 1 al 25 (hasta ULTIMO_DIA_DE_CICLO): el día de pago es el mismo día
+      de la instalación, y el primer mes que paga es el PROPIO mes de la
+      instalación. Instalar el 2 de diciembre vence el 2 de diciembre
+      —diciembre se cobra, no se regala—.
 
-    Para quien se activa del 26 en adelante el día de pago pasa al 1, así que
-    su primer vencimiento es el 1 del mes siguiente: se le regalan solo esos
-    pocos días de fin de mes, no un mes entero. (Antes se le regalaba también
-    el mes siguiente completo —vencía el 1 del mes subsiguiente—; se corrigió
-    con el dueño para que fin de mes reciba la misma cortesía que el resto.)
+    • Del 26 en adelante: el día de pago pasa al 1 (ver dia_de_pago, para que
+      el corte —vencimiento + días de gracia— no caiga en un día que algunos
+      meses no tienen, como el 29/30/31). Solo esos pocos días sueltos que
+      quedan del mes de instalación (27, 28, 29, 30, 31 según el mes) son
+      cortesía, y el primer vencimiento es el 1 del mes siguiente. Se regalan
+      esos días de fin de mes, NUNCA un mes entero.
+
+    Un mes de servicio, no treinta días: por eso el caso del 26+ usa "el mismo
+    día del mes siguiente" (ver sumar_meses) y no una suma de 30 días, que le
+    correría el día de cobro cada vez.
     """
-    return sumar_meses(activacion, 1, dia_de_pago(activacion))
+    dia = dia_de_pago(activacion)
+    if activacion.day <= ULTIMO_DIA_DE_CICLO:
+        return con_dia(activacion.year, activacion.month, dia)
+    return sumar_meses(activacion, 1, dia)
 
 
 def proximo_vencimiento(vencimiento_actual: date, dia: int) -> date:
