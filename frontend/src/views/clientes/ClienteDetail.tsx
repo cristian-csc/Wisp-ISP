@@ -144,6 +144,15 @@ function soles(n: number): string {
   return `S/ ${n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** Fecha "2027-01-02" (solo día, sin hora) → "02 de enero de 2027". Se ancla a
+ *  mediodía local para que la zona horaria no la corra un día hacia atrás. */
+function fechaLarga(iso: string | null): string {
+  if (!iso) return 'No disponible';
+  return new Date(`${iso}T12:00:00`).toLocaleDateString('es-PE', {
+    day: '2-digit', month: 'long', year: 'numeric',
+  });
+}
+
 /** Color del punto en la línea de tiempo, segun el tipo de evento real. */
 function colorEvento(tipo: string): string {
   if (tipo === 'activacion' || tipo === 'reactivacion') return 'var(--success)';
@@ -789,7 +798,7 @@ const ClienteDetail = () => {
         <StatCard
           icono="tabler:calendar-event"
           etiqueta="Próximo vencimiento"
-          valor={cliente.fecha_vencimiento ?? 'No disponible'}
+          valor={fechaLarga(cliente.fecha_vencimiento)}
           tono="warning"
           nota={diasParaVencer}
         />
@@ -1347,7 +1356,7 @@ const ClienteDetail = () => {
 
           {/* Vencimiento y compromiso: datos que ya existían */}
           <SectionCard titulo="Vencimiento" icono="tabler:calendar-event">
-            <p className="text-lg font-bold">{cliente.fecha_vencimiento ?? 'No disponible'}</p>
+            <p className="text-lg font-bold">{fechaLarga(cliente.fecha_vencimiento)}</p>
             {diasParaVencer && (
               <p className="mt-1 text-sm text-muted-foreground">{diasParaVencer}</p>
             )}
