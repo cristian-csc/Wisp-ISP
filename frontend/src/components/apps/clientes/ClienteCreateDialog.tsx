@@ -29,12 +29,16 @@ import {
   type ConsultaDocumento,
   type ConsultaLineas,
   createCliente,
+  activarMigrado,
+  ipsDisponibles,
   listZonas,
   listPlanes,
   verificarDni,
   type Zona,
   type Plan,
+  type ClienteOut,
 } from 'src/lib/clientes';
+import CompletarDatosDialog from 'src/components/apps/clientes/CompletarDatosDialog';
 import { etiquetaLinea, usuarioDeLinea } from 'src/lib/lineas';
 import StatusBadge from 'src/components/shared/StatusBadge';
 import { listCajasNap, type CajaNap } from 'src/lib/cajasnap';
@@ -91,6 +95,11 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
   // sistema se quedaria sin fotos ni datos de planta. La excepcion tiene
   // que tener dueno.
   const [migrado, setMigrado] = useState(false);
+  // Día del mes en que paga el migrado, heredado del sistema viejo (1-31).
+  const [diaPago, setDiaPago] = useState('');
+  // Cuando se da de alta un migrado, se abre enseguida el diálogo de planta
+  // (el mismo de la ficha) sobre el cliente recién activado.
+  const [migradoListo, setMigradoListo] = useState<ClienteOut | null>(null);
   const [tipoConexion, setTipoConexion] = useState<'fibra_optica' | 'inalambrico'>(
     tipoInicial ?? 'fibra_optica',
   );
@@ -121,6 +130,8 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
     setPlanId('');
     setCantidadTv('0');
     setNotas('');
+    setMigrado(false);
+    setDiaPago('');
     setTipoConexion(tipoInicial ?? 'fibra_optica');
     setError(null);
   }
@@ -359,6 +370,13 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
         return;
       }
     }
+    if (migrado) {
+      const d = Number(diaPago);
+      if (!Number.isInteger(d) || d < 1 || d > 31) {
+        setError('Indica el día de pago del cliente migrado (un número del 1 al 31).');
+        return;
+      }
+    }
     setLoading(true);
     try {
       const cliente = await createCliente({
@@ -379,6 +397,36 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
         migrado,
         notas: notas || undefined,
       });
+      if (migrado) {
+        // Un migrado no espera al técnico ni recibe mensajes: queda activo de
+        // una vez. La IP es la que ya tiene en el router — se intenta tomar
+        // sola; si el router no contesta, se completa luego desde la ficha.
+        let ip: string | null = null;
+        try {
+          ip = (await ipsDisponibles(cliente.id)).sugerida;
+        } catch {
+          ip = null;
+        }
+        const activo = await activarMigrado(cliente.id, {
+          dia_de_pago: Number(diaPago),
+          ip_estatica: ip,
+        });
+        resetForm();
+        onOpenChange(false);
+        onCreated?.();
+        // El diálogo de planta (caja/borne/ONU) es solo para fibra. Un
+        // inalámbrico no tiene nada de eso: va directo a su ficha.
+        if (tipoConexion === 'fibra_optica') {
+          toast.success('Cliente migrado activado', {
+            description: 'Ahora registra su caja, borne y equipo — lo que sepas.',
+          });
+          setMigradoListo(activo);
+        } else {
+          toast.success('Cliente migrado activado');
+          navigate(`/clientes/${activo.id}`);
+        }
+        return;
+      }
       resetForm();
       onOpenChange(false);
       onCreated?.();
@@ -408,7 +456,7 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
       footer={
         <FormActions
           onCancel={() => onOpenChange(false)}
-          submitLabel="Registrar"
+          submitLabel={migrado ? 'Registrar y activar' : 'Registrar'}
           submitForm="cliente-create-form"
           submitting={loading}
         />
@@ -416,9 +464,19 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
     >
       <form id="cliente-create-form" onSubmit={handleSubmit} className="flex flex-col gap-5">
         <FormCallout>
-          <strong className="font-semibold">Queda pendiente de aprobación</strong> — el usuario y
-          clave PPPoE se generan automáticamente a partir del DNI
-          {esEmpresa ? ' del responsable' : ''}.
+          {migrado ? (
+            <>
+              <strong className="font-semibold">Queda activo de inmediato</strong> — es un cliente
+              del sistema anterior: no pasa por el técnico ni recibe mensajes. El usuario y clave
+              PPPoE se generan a partir del DNI{esEmpresa ? ' del responsable' : ''}.
+            </>
+          ) : (
+            <>
+              <strong className="font-semibold">Queda pendiente de aprobación</strong> — el usuario y
+              clave PPPoE se generan automáticamente a partir del DNI
+              {esEmpresa ? ' del responsable' : ''}.
+            </>
+          )}
         </FormCallout>
 
         {/* Tipo de cliente: cambia qué campos se piden debajo.
@@ -710,12 +768,32 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
                   </p>
                   <p className="mt-0.5 text-muted-foreground">
                     {migrado
-                      ? 'El técnico podrá cerrar la instalación sin caja NAP, borne, equipo ni fotos — de un cliente que ya estaba conectado no existen esos datos. Quedará marcado como pendiente hasta que alguien los registre.'
+                      ? 'Queda ACTIVO de inmediato, sin pasar por el técnico y sin enviarle ningún mensaje de WhatsApp — ya estaba conectado en el sistema anterior. Indica su día de pago; la caja, borne y equipo se registran enseguida (lo que sepas).'
                       : 'La instalación exigirá caja NAP, borne, equipo y fotos, como debe ser para todo cliente nuevo.'}
                   </p>
                 </div>
               </div>
             </FormField>
+
+            {migrado && (
+              <FormField
+                label="Día de pago"
+                icon="tabler:calendar-dollar"
+                htmlFor="diaPago"
+                required
+                hint="El día del mes en que paga (1 a 31), como venía del sistema anterior. Si es 26 o más, el sistema lo cobra el 1."
+              >
+                <Input
+                  id="diaPago"
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={diaPago}
+                  onChange={(e) => setDiaPago(e.target.value)}
+                  placeholder="Ej: 10"
+                />
+              </FormField>
+            )}
 
             <FormField label="Notas" icon="tabler:notes" htmlFor="notas" wide>
               <Textarea
@@ -773,6 +851,22 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
           alto={440}
         />
       </FormDialog>
+
+      {/* Planta del migrado recién activado: el mismo diálogo de la ficha. Al
+          cerrarlo (guarde o no), lo llevamos a su ficha. */}
+      {migradoListo && (
+        <CompletarDatosDialog
+          cliente={migradoListo}
+          open={!!migradoListo}
+          onOpenChange={(o) => {
+            if (o) return;
+            const dest = `/clientes/${migradoListo.id}`;
+            setMigradoListo(null);
+            navigate(dest);
+          }}
+          onListo={() => { /* onOpenChange(false) ya navega a la ficha */ }}
+        />
+      )}
     </>
   );
 };

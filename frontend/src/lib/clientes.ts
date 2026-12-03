@@ -295,6 +295,19 @@ export async function activarSatelital(id: number, data: {
   return out;
 }
 
+/** Alta directa de un cliente MIGRADO: queda activo de una vez, sin pasar por
+ *  el técnico ni enviar ningún mensaje de WhatsApp. El día de pago se hereda
+ *  del sistema viejo (1-31) y la IP es la que el cliente ya tiene en el router
+ *  (opcional). La planta —caja/borne/ONU— se completa aparte con
+ *  completarDatosInstalacion. */
+export async function activarMigrado(id: number, data: {
+  dia_de_pago: number;
+  ip_estatica?: string | null;
+}): Promise<ClienteOut> {
+  const { data: out } = await api.post(`/clientes/${id}/activar-migrado`, data);
+  return out.cliente as ClienteOut;
+}
+
 export type IpsDisponibles = {
   zona: string;
   pool: string | null;
