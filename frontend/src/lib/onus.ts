@@ -4,7 +4,8 @@ export type EstadoOnu = 'en_almacen' | 'asignado_tecnico' | 'instalado' | 'danad
 
 export type Onu = {
   id: number;
-  numero_serie: string;
+  /** Puede faltar en un equipo migrado que entró solo con la MAC. */
+  numero_serie: string | null;
   mac: string | null;
   marca: string | null;
   wifi_version: 'wifi5' | 'wifi6' | null;
@@ -31,7 +32,8 @@ export async function listOnus(params?: { estado?: EstadoOnu; tecnico_id?: numbe
 }
 
 export async function createOnu(input: {
-  numero_serie: string;
+  /** Opcional si se da la MAC (equipo migrado sin serie a la vista). */
+  numero_serie?: string;
   mac?: string;
   marca?: string;
   wifi_version?: 'wifi5' | 'wifi6';

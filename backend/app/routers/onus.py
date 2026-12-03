@@ -39,10 +39,24 @@ def create_onu(
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
 ):
-    """Ingresa una ONU al almacén (lo que capturó la lectora: serie/MAC/marca)."""
-    if db.query(models.Onu).filter(models.Onu.numero_serie == data.numero_serie).first():
+    """Ingresa una ONU al almacén (lo que capturó la lectora: serie/MAC/marca).
+
+    Debe venir al menos una de serie o MAC: lo normal es la serie GPON, pero un
+    equipo migrado puede entrar solo con la MAC (del MikroTik) y la serie se
+    completa después."""
+    serie = (data.numero_serie or "").strip() or None
+    mac = (data.mac or "").strip() or None
+    if not serie and not mac:
+        raise HTTPException(status_code=400, detail="Indica al menos el número de serie o la MAC del equipo.")
+    if serie and db.query(models.Onu).filter(models.Onu.numero_serie == serie).first():
         raise HTTPException(status_code=400, detail="Ya existe una ONU con ese número de serie")
-    onu = models.Onu(**data.model_dump(), estado=models.EstadoOnu.en_almacen)
+    onu = models.Onu(
+        numero_serie=serie,
+        mac=mac,
+        marca=(data.marca or "").strip() or None,
+        wifi_version=data.wifi_version,
+        estado=models.EstadoOnu.en_almacen,
+    )
     db.add(onu)
     db.commit()
     db.refresh(onu)
@@ -58,10 +72,17 @@ def registrar_onu_propio(
     """El técnico registra un equipo que el almacén le entregó sin pasar antes
     por el sistema (escaneando MAC/serie en campo) — queda asignado a él
     directamente, sin pasar por el stock general que administra el admin."""
-    if db.query(models.Onu).filter(models.Onu.numero_serie == data.numero_serie).first():
+    serie = (data.numero_serie or "").strip() or None
+    mac = (data.mac or "").strip() or None
+    if not serie and not mac:
+        raise HTTPException(status_code=400, detail="Indica al menos el número de serie o la MAC del equipo.")
+    if serie and db.query(models.Onu).filter(models.Onu.numero_serie == serie).first():
         raise HTTPException(status_code=400, detail="Ya existe una ONU con ese número de serie")
     onu = models.Onu(
-        **data.model_dump(),
+        numero_serie=serie,
+        mac=mac,
+        marca=(data.marca or "").strip() or None,
+        wifi_version=data.wifi_version,
         estado=models.EstadoOnu.asignado_tecnico,
         tecnico_id=current_user.id,
         fecha_asignacion_tecnico=date.today(),

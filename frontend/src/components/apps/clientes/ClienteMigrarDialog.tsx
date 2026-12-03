@@ -86,6 +86,7 @@ export default function ClienteMigrarDialog({
   const [borneNum, setBorneNum] = useState('');
   const [onuSel, setOnuSel] = useState('');
   const [serieNueva, setSerieNueva] = useState('');
+  const [mac, setMac] = useState('');
   const [precinto, setPrecinto] = useState('');
   const [potencia, setPotencia] = useState('');
   const [metros, setMetros] = useState('');
@@ -111,6 +112,7 @@ export default function ClienteMigrarDialog({
     setBorneNum('');
     setOnuSel('');
     setSerieNueva('');
+    setMac('');
     setPrecinto('');
     setPotencia('');
     setMetros('');
@@ -160,6 +162,7 @@ export default function ClienteMigrarDialog({
       setBorneNum('');
       setOnuSel('');
       setSerieNueva('');
+      setMac('');
       setPrecinto('');
     }
   }, [esFibra]);
@@ -207,8 +210,8 @@ export default function ClienteMigrarDialog({
     if (!!cajaId !== !!borneNum) {
       return setError('La caja y el borne van juntos: el borne 3 existe en todas las cajas.');
     }
-    if (onuSel === NUEVO_EQUIPO && !serieNueva.trim()) {
-      return setError('Escribe la serie del equipo, o elige uno del inventario.');
+    if (onuSel === NUEVO_EQUIPO && !serieNueva.trim() && !mac.trim()) {
+      return setError('Para dar de alta un equipo escribe su serie GPON o, si solo la tienes, su MAC.');
     }
 
     setLoading(true);
@@ -245,7 +248,12 @@ export default function ClienteMigrarDialog({
       if (esFibra && (cajaId || onuSel || metros || precinto || potencia)) {
         let onuId: number | null = null;
         if (onuSel === NUEVO_EQUIPO) {
-          onuId = (await createOnu({ numero_serie: serieNueva.trim() })).id;
+          onuId = (
+            await createOnu({
+              numero_serie: serieNueva.trim() || undefined,
+              mac: mac.trim() || undefined,
+            })
+          ).id;
         } else if (onuSel) {
           onuId = Number(onuSel);
         }
@@ -501,7 +509,7 @@ export default function ClienteMigrarDialog({
                     <SelectItem value={NUEVO_EQUIPO}>+ Dar de alta un equipo por su serie</SelectItem>
                     {onus.map((o) => (
                       <SelectItem key={o.id} value={String(o.id)}>
-                        {o.numero_serie}
+                        {o.numero_serie ?? (o.mac ? `MAC ${o.mac}` : '(sin serie)')}
                         {o.marca ? ` · ${o.marca}` : ''}
                       </SelectItem>
                     ))}
@@ -510,14 +518,29 @@ export default function ClienteMigrarDialog({
               </FormField>
 
               {onuSel === NUEVO_EQUIPO && (
-                <FormField label="Número de serie" htmlFor="mg-serie" required wide>
-                  <Input
-                    id="mg-serie"
-                    value={serieNueva}
-                    onChange={(e) => setSerieNueva(e.target.value.toUpperCase())}
-                    placeholder="La serie GPON de la etiqueta del equipo"
-                  />
-                </FormField>
+                <>
+                  <FormField
+                    label="Número de serie (GPON)"
+                    htmlFor="mg-serie"
+                    wide
+                    hint="Si solo tienes la MAC (del MikroTik), déjala vacía y llena la MAC. La serie se completa después."
+                  >
+                    <Input
+                      id="mg-serie"
+                      value={serieNueva}
+                      onChange={(e) => setSerieNueva(e.target.value.toUpperCase())}
+                      placeholder="Serie GPON de la etiqueta del equipo"
+                    />
+                  </FormField>
+                  <FormField label="MAC del equipo" htmlFor="mg-mac" wide>
+                    <Input
+                      id="mg-mac"
+                      value={mac}
+                      onChange={(e) => setMac(e.target.value.toUpperCase())}
+                      placeholder="Opcional — ej. A1:B2:C3:D4:E5:F6"
+                    />
+                  </FormField>
+                </>
               )}
 
               <FormField label="Potencia óptica (dBm)" htmlFor="mg-pot">

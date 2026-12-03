@@ -128,7 +128,7 @@ const Onus = () => {
       if (filtroEstado && o.estado !== filtroEstado) return false;
       if (!q) return true;
       return (
-        o.numero_serie.toLowerCase().includes(q) ||
+        (o.numero_serie ?? '').toLowerCase().includes(q) ||
         (o.mac ?? '').toLowerCase().includes(q) ||
         (o.marca ?? '').toLowerCase().includes(q) ||
         (o.cliente?.nombre ?? '').toLowerCase().includes(q) ||

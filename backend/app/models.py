@@ -439,7 +439,10 @@ class Onu(Base):
     __tablename__ = "onus"
 
     id = Column(Integer, primary_key=True, index=True)
-    numero_serie = Column(String(100), unique=True, nullable=False, index=True)
+    # Opcional: un equipo de cliente migrado puede entrar solo con la MAC (del
+    # MikroTik) y la serie GPON se completa después, cuando el técnico la lee en
+    # la etiqueta. El índice único deja pasar varios NULL sin chocar.
+    numero_serie = Column(String(100), unique=True, nullable=True, index=True)
     mac = Column(String(50))
     marca = Column(String(100))
     wifi_version = Column(SAEnum(WifiVersion))

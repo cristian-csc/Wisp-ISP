@@ -59,7 +59,7 @@ export default function CompletarDatosDialog({
   const [cajaId, setCajaId] = useState('');
   const [borneNum, setBorneNum] = useState('');
   const [onuSel, setOnuSel] = useState('');
-  const [serieNueva, setSerieNueva] = useState('');
+  const [serie, setSerie] = useState('');
   const [precinto, setPrecinto] = useState('');
   const [potencia, setPotencia] = useState('');
   const [metros, setMetros] = useState('');
@@ -83,7 +83,7 @@ export default function CompletarDatosDialog({
     );
     setMetros(cliente.metros_cable != null ? String(cliente.metros_cable) : '');
     setOnuSel(onuActual ? String(onuActual.id) : '');
-    setSerieNueva('');
+    setSerie(onuActual?.numero_serie ?? '');
     setMac(onuActual?.mac ?? '');
 
     setCargando(true);
@@ -139,8 +139,8 @@ export default function CompletarDatosDialog({
       setError('La caja y el borne van juntos: el borne 3 existe en todas las cajas.');
       return;
     }
-    if (onuSel === NUEVO_EQUIPO && !serieNueva.trim()) {
-      setError('Escribe el número de serie del equipo, o elige uno del inventario.');
+    if (onuSel === NUEVO_EQUIPO && !serie.trim() && !mac.trim()) {
+      setError('Para dar de alta un equipo escribe su serie GPON o, si solo la tienes, su MAC.');
       return;
     }
     if (!cajaId && !onuSel && !metros) {
@@ -153,17 +153,24 @@ export default function CompletarDatosDialog({
       let onuId: number | null = null;
       if (onuSel === NUEVO_EQUIPO) {
         const creada = await createOnu({
-          numero_serie: serieNueva.trim(),
+          numero_serie: serie.trim() || undefined,
           mac: mac.trim() || undefined,
         });
         onuId = creada.id;
       } else if (onuSel) {
         onuId = Number(onuSel);
-        // Si cambió la MAC de la ONU que ya existe, corregirla aparte.
+        // Corregir la ONU existente si cambió su MAC o su serie (típico de un
+        // migrado: entró solo con la MAC y ahora se completa la serie GPON).
         const sel = onusConActual.find((o) => String(o.id) === onuSel);
+        const cambiosOnu: { mac?: string | null; numero_serie?: string } = {};
         const macNueva = mac.trim() || null;
-        if (sel && macNueva !== (sel.mac ?? null)) {
-          await updateOnu(onuId, { mac: macNueva });
+        if (sel && macNueva !== (sel.mac ?? null)) cambiosOnu.mac = macNueva;
+        const serieTrim = serie.trim();
+        if (sel && serieTrim && serieTrim !== (sel.numero_serie ?? '')) {
+          cambiosOnu.numero_serie = serieTrim;
+        }
+        if (Object.keys(cambiosOnu).length > 0) {
+          await updateOnu(onuId, cambiosOnu);
         }
       }
 
@@ -270,10 +277,13 @@ export default function CompletarDatosDialog({
                 value={onuSel}
                 onValueChange={(v) => {
                   setOnuSel(v);
-                  if (v === NUEVO_EQUIPO) setMac('');
-                  else {
+                  if (v === NUEVO_EQUIPO) {
+                    setMac('');
+                    setSerie('');
+                  } else {
                     const sel = onusConActual.find((o) => String(o.id) === v);
                     setMac(sel?.mac ?? '');
+                    setSerie(sel?.numero_serie ?? '');
                   }
                 }}
               >
@@ -286,7 +296,7 @@ export default function CompletarDatosDialog({
                   </SelectItem>
                   {onusConActual.map((o) => (
                     <SelectItem key={o.id} value={String(o.id)}>
-                      {o.numero_serie}
+                      {o.numero_serie ?? (o.mac ? `MAC ${o.mac}` : '(sin serie)')}
                       {o.marca ? ` · ${o.marca}` : ''}
                       {onuActual && o.id === onuActual.id ? ' (el suyo)' : ''}
                     </SelectItem>
@@ -295,19 +305,23 @@ export default function CompletarDatosDialog({
               </Select>
             </FormField>
 
-            {onuSel === NUEVO_EQUIPO && (
+            {onuSel && (
               <FormField
-                label="Número de serie"
+                label="Número de serie (GPON)"
                 icon="tabler:barcode"
                 htmlFor="serie"
-                required
                 wide
+                hint={
+                  onuSel === NUEVO_EQUIPO
+                    ? 'Si solo tienes la MAC (equipo migrado), déjala vacía y llena la MAC abajo. El técnico la completa después.'
+                    : 'Si entró sin serie, puedes completarla aquí.'
+                }
               >
                 <Input
                   id="serie"
-                  value={serieNueva}
-                  onChange={(e) => setSerieNueva(e.target.value.toUpperCase())}
-                  placeholder="La serie GPON de la etiqueta del equipo"
+                  value={serie}
+                  onChange={(e) => setSerie(e.target.value.toUpperCase())}
+                  placeholder="Serie GPON de la etiqueta del equipo"
                 />
               </FormField>
             )}

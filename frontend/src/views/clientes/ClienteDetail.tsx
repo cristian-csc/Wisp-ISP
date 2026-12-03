@@ -1174,7 +1174,7 @@ const ClienteDetail = () => {
                     ONU asignada
                   </p>
                   <p className="mt-2 font-mono text-sm font-bold">
-                    {onuAsignada?.numero_serie ?? 'Sin asignar'}
+                    {onuAsignada?.numero_serie ?? (onuAsignada ? 'Sin serie' : 'Sin asignar')}
                   </p>
                   {onuAsignada?.marca && (
                     <p className="mt-0.5 text-xs text-muted-foreground">{onuAsignada.marca}</p>
@@ -1348,7 +1348,7 @@ const ClienteDetail = () => {
                     </p>
                     <Field
                       label="Número de serie"
-                      value={<span className="font-mono">{onuAsignada.numero_serie}</span>}
+                      value={<span className="font-mono">{onuAsignada.numero_serie ?? 'Sin serie'}</span>}
                     />
                     {/* Serie y MAC van en monoespaciada: se leen caracter a
                         caracter contra la etiqueta del equipo, y en una letra

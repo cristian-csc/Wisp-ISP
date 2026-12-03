@@ -759,7 +759,9 @@ class BorneDanarRequest(BaseModel):
 # ── ONU (inventario) ──────────────────────────────────────────────────────────
 
 class OnuCreate(BaseModel):
-    numero_serie: str
+    # Opcional: un equipo migrado puede entrar solo con la MAC y completar la
+    # serie después. El endpoint exige que venga al menos una de las dos.
+    numero_serie: Optional[str] = None
     mac: Optional[str] = None
     marca: Optional[str] = None
     wifi_version: Optional[WifiVersion] = None
@@ -794,7 +796,7 @@ class OnuClienteOut(BaseModel):
 
 class OnuOut(BaseModel):
     id: int
-    numero_serie: str
+    numero_serie: Optional[str] = None
     mac: Optional[str] = None
     marca: Optional[str] = None
     wifi_version: Optional[WifiVersion] = None

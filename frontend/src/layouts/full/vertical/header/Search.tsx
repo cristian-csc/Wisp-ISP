@@ -49,7 +49,7 @@ function deOnu(o: Onu): Resultado {
   return {
     id: `onu-${o.id}`,
     grupo: 'Equipos',
-    titulo: o.numero_serie,
+    titulo: o.numero_serie ?? (o.mac ? `MAC ${o.mac}` : '(sin serie)'),
     detalle: o.cliente?.nombre ?? o.marca ?? undefined,
     icono: 'tabler:router',
     a: o.cliente_id ? `/clientes/${o.cliente_id}` : '/onus',
