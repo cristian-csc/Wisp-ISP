@@ -601,7 +601,17 @@ const ClienteDetail = () => {
   const PESTANAS = [
     { id: 'resumen' as const, etiqueta: 'Resumen', icono: 'tabler:layout-dashboard', disponible: true },
     { id: 'pagos' as const, etiqueta: 'Pagos', icono: 'tabler:receipt-2', disponible: !!cliente.fecha_instalacion },
-    { id: 'equipos' as const, etiqueta: 'Equipos', icono: 'tabler:router', disponible: tieneInfraestructura },
+    // Se muestra si ya tiene planta, o si es un cliente de fibra ya instalado
+    // aunque entró sin ella (migrado sin datos): es justo donde se completa o
+    // se corrige la caja, el borne, el equipo y su MAC.
+    {
+      id: 'equipos' as const,
+      etiqueta: 'Equipos',
+      icono: 'tabler:router',
+      disponible:
+        tieneInfraestructura ||
+        (cliente.tipo_conexion === 'fibra_optica' && !!cliente.fecha_instalacion),
+    },
     { id: 'evidencias' as const, etiqueta: 'Evidencias', icono: 'tabler:camera', disponible: fotos.length > 0 },
     { id: 'historial' as const, etiqueta: 'Historial', icono: 'tabler:history', disponible: historial.length > 0 },
   ];
