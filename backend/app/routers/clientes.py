@@ -984,10 +984,17 @@ def activar_migrado(
             status_code=400,
             detail="Un cliente satelital se activa desde su propia pantalla, no por aquí.",
         )
-    if cliente.estado != models.EstadoCliente.pendiente_aprobacion:
+    # Vale desde "pendiente_aprobacion" (recién registrado) y también desde
+    # "aprobado": un migrado que ya se aprobó y quedó esperando al técnico se
+    # puede cerrar igual desde la oficina, sin que nadie salga a la calle.
+    if cliente.estado not in (
+        models.EstadoCliente.pendiente_aprobacion,
+        models.EstadoCliente.aprobado,
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Solo se puede activar así a un cliente recién registrado (pendiente de aprobación).",
+            detail="Esta alta directa solo aplica a un cliente que aún no se instaló "
+                   "(pendiente de aprobación o aprobado).",
         )
 
     # La IP que el cliente YA tiene en el router. Opcional: sin ella el alta se
