@@ -764,6 +764,15 @@ class OnuCreate(BaseModel):
     marca: Optional[str] = None
     wifi_version: Optional[WifiVersion] = None
 
+class OnuUpdate(BaseModel):
+    """Corregir los datos de una ONU ya registrada: la MAC que no se anotó, una
+    serie mal tecleada en la migración, la marca. Todo opcional: se cambia solo
+    lo que venga. No toca a qué cliente/técnico está asignada ni su estado."""
+    numero_serie: Optional[str] = None
+    mac: Optional[str] = None
+    marca: Optional[str] = None
+    wifi_version: Optional[WifiVersion] = None
+
 class OnuAsignarRequest(BaseModel):
     tecnico_id: int
 

@@ -18,35 +18,37 @@ import {
 } from 'src/components/ui/select';
 import { completarDatosInstalacion, type ClienteOut } from 'src/lib/clientes';
 import { listCajasNap, type CajaNap } from 'src/lib/cajasnap';
-import { listOnus, createOnu, type Onu } from 'src/lib/onus';
+import { listOnus, createOnu, updateOnu, type Onu } from 'src/lib/onus';
 
 const NUEVO_EQUIPO = 'nuevo';
 const SIN_MUFA = 'Sin mufa asignada';
 
 /**
- * Registrar la caja, el borne y el equipo de un cliente ya instalado.
+ * Registrar O CORREGIR la caja, el borne y el equipo de un cliente ya instalado.
  *
- * Es la mitad de oficina del cliente migrado. La otra mitad la hace el
- * técnico en la casa, desde la app; ésta la hace quien tiene los papeles del
- * sistema viejo delante y no necesita que nadie salga a la calle — que es la
- * mayoría de los casos, y la razón de que el pendiente de planta y el de
- * fotos sean dos cosas separadas.
+ * Es la mitad de oficina del cliente migrado: la hace quien tiene los papeles
+ * del sistema viejo delante, sin que nadie salga a la calle. Sirve para dos
+ * momentos: cuando la ficha entró vacía (completar), y cuando hay que corregir
+ * algo que quedó mal o sin anotar (editar: la caja, el borne, el precinto, la
+ * potencia, los metros, el equipo o su MAC).
  *
- * El equipo casi nunca va a estar en el inventario: a un cliente de hace tres
- * años nadie le dio de alta la ONU. Por eso se puede escribir la serie
- * directamente y se da de alta al vuelo, en vez de obligar a ir al módulo de
- * inventario, crearla, volver y buscarla.
+ * Cuando el cliente ya tiene datos, el formulario abre PRE-LLENADO con lo
+ * actual, para poder cambiar una cosa sin borrar el resto. El backend además
+ * deja intacto lo que no se envía, así que nada se pierde por descuido.
  */
 export default function CompletarDatosDialog({
   cliente,
   open,
   onOpenChange,
   onListo,
+  onuActual,
 }: {
   cliente: ClienteOut;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onListo: () => void;
+  /** La ONU que el cliente ya tiene asignada, para poder editarla (su MAC). */
+  onuActual?: Onu | null;
 }) {
   const [cajas, setCajas] = useState<CajaNap[]>([]);
   const [onus, setOnus] = useState<Onu[]>([]);
@@ -61,16 +63,33 @@ export default function CompletarDatosDialog({
   const [precinto, setPrecinto] = useState('');
   const [potencia, setPotencia] = useState('');
   const [metros, setMetros] = useState('');
+  const [mac, setMac] = useState('');
+
+  // ¿Ya tiene planta/equipo? Entonces se está EDITANDO, no completando desde
+  // cero — cambia el texto de ayuda para que se entienda.
+  const editando = !!cliente.borne || !!onuActual;
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    // Pre-llenar con lo que el cliente ya tiene, para EDITAR sin borrar: los
+    // campos vacíos no se tocan en el backend, pero mostrar lo actual evita
+    // que, al cambiar un solo dato, el resto parezca en blanco.
+    setCajaId(cliente.borne?.caja_nap?.id ? String(cliente.borne.caja_nap.id) : '');
+    setBorneNum(cliente.borne?.numero != null ? String(cliente.borne.numero) : '');
+    setPrecinto(cliente.borne?.codigo_precinto ?? '');
+    setPotencia(
+      cliente.borne?.potencia_optica_dbm != null ? String(cliente.borne.potencia_optica_dbm) : '',
+    );
+    setMetros(cliente.metros_cable != null ? String(cliente.metros_cable) : '');
+    setOnuSel(onuActual ? String(onuActual.id) : '');
+    setSerieNueva('');
+    setMac(onuActual?.mac ?? '');
+
     setCargando(true);
     Promise.all([
       listCajasNap(cliente.zona?.id),
-      // El almacén y lo que ya está repartido: el admin puede usar los dos,
-      // y para una ficha vieja lo normal es que el equipo acabe de darse de
-      // alta y siga en almacén.
+      // El almacén y lo que ya está repartido: el admin puede usar los dos.
       listOnus({ estado: 'en_almacen' }),
       listOnus({ estado: 'asignado_tecnico' }),
     ])
@@ -80,10 +99,18 @@ export default function CompletarDatosDialog({
       })
       .catch(() => setError('No se pudo cargar el inventario. Cierra y vuelve a intentarlo.'))
       .finally(() => setCargando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, cliente.zona?.id]);
 
-  // Agrupadas por mufa, como en la app: una zona puede tener varias y las
-  // cajas de cada una se numeran seguidas.
+  // La ONU que ya tiene asignada está "instalada", no sale en el almacén ni en
+  // lo repartido: se agrega a mano para poder seleccionarla y ver/editar su MAC.
+  const onusConActual = useMemo(() => {
+    if (!onuActual) return onus;
+    if (onus.some((o) => o.id === onuActual.id)) return onus;
+    return [onuActual, ...onus];
+  }, [onus, onuActual]);
+
+  // Agrupadas por mufa, como en la app: una zona puede tener varias.
   const porMufa = useMemo(() => {
     const grupos = new Map<string, CajaNap[]>();
     for (const c of cajas) {
@@ -125,10 +152,19 @@ export default function CompletarDatosDialog({
     try {
       let onuId: number | null = null;
       if (onuSel === NUEVO_EQUIPO) {
-        const creada = await createOnu({ numero_serie: serieNueva.trim() });
+        const creada = await createOnu({
+          numero_serie: serieNueva.trim(),
+          mac: mac.trim() || undefined,
+        });
         onuId = creada.id;
       } else if (onuSel) {
         onuId = Number(onuSel);
+        // Si cambió la MAC de la ONU que ya existe, corregirla aparte.
+        const sel = onusConActual.find((o) => String(o.id) === onuSel);
+        const macNueva = mac.trim() || null;
+        if (sel && macNueva !== (sel.mac ?? null)) {
+          await updateOnu(onuId, { mac: macNueva });
+        }
       }
 
       await completarDatosInstalacion(cliente.id, {
@@ -140,8 +176,8 @@ export default function CompletarDatosDialog({
         metros_cable: metros ? Number(metros) : null,
       });
 
-      toast.success('Datos registrados', {
-        description: 'La ficha de este cliente ya está completa.',
+      toast.success(editando ? 'Datos actualizados' : 'Datos registrados', {
+        description: 'La ficha de este cliente ya está al día.',
       });
       onOpenChange(false);
       onListo();
@@ -156,7 +192,7 @@ export default function CompletarDatosDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Completar datos de instalación"
+      title={editando ? 'Editar datos de instalación' : 'Completar datos de instalación'}
       subtitle={cliente.nombre}
       icon="tabler:clipboard-check"
       tone="warning"
@@ -174,10 +210,9 @@ export default function CompletarDatosDialog({
     >
       <form id="completar-datos" onSubmit={enviar}>
         <FormCallout>
-          Este cliente ya está conectado, pero su ficha nunca tuvo caja, borne
-          ni equipo. Registra lo que sepas con certeza y deja vacío lo demás:
-          un dato puesto a ojo deja el mapa mintiendo y manda al próximo
-          técnico a un viaje perdido.
+          {editando
+            ? 'Corrige o actualiza la caja, el borne, el precinto, la potencia, los metros, el equipo o su MAC. Cambia solo lo que haga falta: lo que dejes como está no se pierde.'
+            : 'Este cliente ya está conectado, pero su ficha nunca tuvo caja, borne ni equipo. Registra lo que sepas con certeza y deja vacío lo demás: un dato puesto a ojo deja el mapa mintiendo y manda al próximo técnico a un viaje perdido.'}
         </FormCallout>
 
         <FormGrid>
@@ -231,7 +266,17 @@ export default function CompletarDatosDialog({
 
           <FormSection title="Equipo y medidas" icon="tabler:router">
             <FormField label="Equipo instalado" icon="tabler:router" htmlFor="onu" wide>
-              <Select value={onuSel} onValueChange={setOnuSel}>
+              <Select
+                value={onuSel}
+                onValueChange={(v) => {
+                  setOnuSel(v);
+                  if (v === NUEVO_EQUIPO) setMac('');
+                  else {
+                    const sel = onusConActual.find((o) => String(o.id) === v);
+                    setMac(sel?.mac ?? '');
+                  }
+                }}
+              >
                 <SelectTrigger id="onu">
                   <SelectValue placeholder={cargando ? 'Cargando…' : 'Sin registrar'} />
                 </SelectTrigger>
@@ -239,10 +284,11 @@ export default function CompletarDatosDialog({
                   <SelectItem value={NUEVO_EQUIPO}>
                     + Dar de alta un equipo por su serie
                   </SelectItem>
-                  {onus.map((o) => (
+                  {onusConActual.map((o) => (
                     <SelectItem key={o.id} value={String(o.id)}>
                       {o.numero_serie}
                       {o.marca ? ` · ${o.marca}` : ''}
+                      {onuActual && o.id === onuActual.id ? ' (el suyo)' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -262,6 +308,17 @@ export default function CompletarDatosDialog({
                   value={serieNueva}
                   onChange={(e) => setSerieNueva(e.target.value.toUpperCase())}
                   placeholder="La serie GPON de la etiqueta del equipo"
+                />
+              </FormField>
+            )}
+
+            {onuSel && (
+              <FormField label="MAC del equipo" icon="tabler:cpu" htmlFor="comp-mac" wide>
+                <Input
+                  id="comp-mac"
+                  value={mac}
+                  onChange={(e) => setMac(e.target.value.toUpperCase())}
+                  placeholder="Opcional — ej. A1:B2:C3:D4:E5:F6"
                 />
               </FormField>
             )}

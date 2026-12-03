@@ -40,6 +40,18 @@ export async function createOnu(input: {
   return data;
 }
 
+/** Corrige los datos de una ONU ya registrada (serie, MAC, marca, wifi). No
+ *  cambia a quién está asignada ni su estado. Se manda solo lo que cambia. */
+export async function updateOnu(id: number, input: {
+  numero_serie?: string;
+  mac?: string | null;
+  marca?: string | null;
+  wifi_version?: 'wifi5' | 'wifi6';
+}): Promise<Onu> {
+  const { data } = await api.put(`/onus/${id}`, input);
+  return data;
+}
+
 export async function asignarOnu(id: number, tecnicoId: number): Promise<Onu> {
   const { data } = await api.post(`/onus/${id}/asignar`, { tecnico_id: tecnicoId });
   return data;

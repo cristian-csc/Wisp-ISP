@@ -1122,6 +1122,18 @@ const ClienteDetail = () => {
                 </div>
               )}
 
+              {/* Cuando la ficha YA tiene datos, igual se puede corregir —la
+                  caja/borne/precinto/potencia/metros, el equipo o su MAC—. Solo
+                  admin, que es quien puede guardar. */}
+              {!cliente.faltan_datos && puedeAprobar && cliente.tipo_conexion === 'fibra_optica' && (
+                <div className="mb-4 flex justify-end">
+                  <Button variant="outline" size="sm" onClick={() => setCompletarOpen(true)}>
+                    <Icon icon="tabler:pencil" height={16} className="me-1.5" />
+                    Editar datos de instalación
+                  </Button>
+                </div>
+              )}
+
               <div className="grid gap-5 sm:grid-cols-2">
                 <div className="rounded-xl border border-ld p-4">
                   <p className="flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground">
@@ -1430,6 +1442,7 @@ const ClienteDetail = () => {
         open={completarOpen}
         onOpenChange={setCompletarOpen}
         onListo={reload}
+        onuActual={onuAsignada}
       />
 
       <FormDialog

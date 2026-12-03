@@ -86,6 +86,45 @@ def get_onu(
     return onu
 
 
+@router.put("/{onu_id}", response_model=schemas.OnuOut)
+def update_onu(
+    onu_id: int,
+    data: schemas.OnuUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
+):
+    """Corrige los datos de una ONU (serie, MAC, marca, wifi) — para arreglar lo
+    que quedó mal o sin anotar, típico en la migración. No cambia a qué cliente
+    o técnico está asignada ni su estado; para eso están /asignar y /marcar."""
+    onu = db.query(models.Onu).filter(models.Onu.id == onu_id).first()
+    if not onu:
+        raise HTTPException(status_code=404, detail="ONU no encontrada")
+
+    campos = data.model_dump(exclude_unset=True)
+
+    if "numero_serie" in campos:
+        nueva = (campos["numero_serie"] or "").strip()
+        if not nueva:
+            raise HTTPException(status_code=400, detail="El número de serie no puede quedar vacío.")
+        repetida = db.query(models.Onu).filter(
+            models.Onu.numero_serie == nueva,
+            models.Onu.id != onu_id,
+        ).first()
+        if repetida:
+            raise HTTPException(status_code=400, detail="Ya existe otra ONU con ese número de serie.")
+        onu.numero_serie = nueva
+    if "mac" in campos:
+        onu.mac = (campos["mac"] or "").strip() or None
+    if "marca" in campos:
+        onu.marca = (campos["marca"] or "").strip() or None
+    if "wifi_version" in campos:
+        onu.wifi_version = campos["wifi_version"]
+
+    db.commit()
+    db.refresh(onu)
+    return onu
+
+
 @router.post("/{onu_id}/asignar", response_model=schemas.OnuOut)
 def asignar_onu(
     onu_id: int,
