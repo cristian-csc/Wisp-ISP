@@ -22,7 +22,10 @@ from ..config import settings
 from .. import mensajeria
 from ..mensajeria import cabeceras_bot
 from ..billing import monto_mensual, detalle_monto
-from ..facturacion import con_dia, dia_de_pago, primer_vencimiento
+from ..facturacion import (
+    con_dia, dia_de_pago, primer_vencimiento, sumar_meses,
+    ULTIMO_DIA_DE_CICLO, DIA_DE_CICLO_ALTERNATIVO,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -854,7 +857,11 @@ def aprobar_cliente(
     # satelital se activa por otra vía y solo recibe recordatorios de pago, así
     # que aquí no se le escribe. Va con _wa_send (dispara y sigue): si WhatsApp
     # falla, la aprobación ya quedó guardada y no se deshace.
-    if cliente.tipo_conexion != models.TipoConexion.satelital:
+    # Un cliente migrado NO recibe este aviso: no va ningún técnico a instalarlo
+    # (ya estaba conectado en el sistema anterior). Su alta normal es directa
+    # —ver /activar-migrado, que ni pasa por aquí—; el guard queda por si alguno
+    # llegara a aprobarse por el camino viejo.
+    if cliente.tipo_conexion != models.TipoConexion.satelital and not cliente.migrado:
         phone = cliente.telefono_whatsapp or cliente.telefono
         if phone:
             nombre = cliente.nombre.split()[0] if cliente.nombre else "vecino"
@@ -948,6 +955,114 @@ def activar_satelital(
     out["monto_mensual"] = monto_mensual(cliente_full, cliente_full.plan)
     out["monto_mensual_detalle"] = detalle_monto(cliente_full, cliente_full.plan)
     return out
+
+
+@router.post("/{cliente_id}/activar-migrado")
+def activar_migrado(
+    cliente_id: int,
+    data: schemas.ClienteActivarMigradoRequest,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
+):
+    """Deja activo, directo desde la oficina, a un cliente migrado del sistema
+    anterior: NO pasa por el técnico ni se le envía ningún mensaje de WhatsApp.
+
+    Ya venía conectado y pagando; acá solo se lo registra para que entre al
+    cobro y a la suspensión como cualquier otro activo. La planta (caja, borne,
+    ONU) se completa aparte con /datos-de-instalacion, que admite que falten
+    datos —la mayoría de las fichas viejas no los tienen anotados—."""
+    cliente = db.query(models.Cliente).filter(models.Cliente.id == cliente_id).first()
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    if not cliente.migrado:
+        raise HTTPException(
+            status_code=400,
+            detail="Esta alta directa es solo para clientes migrados del sistema anterior.",
+        )
+    if cliente.tipo_conexion == models.TipoConexion.satelital:
+        raise HTTPException(
+            status_code=400,
+            detail="Un cliente satelital se activa desde su propia pantalla, no por aquí.",
+        )
+    if cliente.estado != models.EstadoCliente.pendiente_aprobacion:
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se puede activar así a un cliente recién registrado (pendiente de aprobación).",
+        )
+
+    # La IP que el cliente YA tiene en el router. Opcional: sin ella el alta se
+    # guarda igual, pero el corte por IP no puede actuar hasta completarla.
+    if data.ip_estatica:
+        ip = _validate_ip(data.ip_estatica)
+        otro = db.query(models.Cliente).filter(
+            models.Cliente.zona_id == cliente.zona_id,
+            models.Cliente.ip_estatica == ip,
+            models.Cliente.id != cliente.id,
+        ).first()
+        if otro:
+            raise HTTPException(status_code=400, detail=f"La IP {ip} ya está asignada a {otro.nombre}.")
+        cliente.ip_estatica = ip
+
+    # Día de pago heredado, con la MISMA regla de siempre: del 26 en adelante el
+    # cobro cae el 1 (así el corte —vencimiento + gracia— no cae en un 29/30/31
+    # que algunos meses no tienen).
+    dia_efectivo = data.dia_de_pago if data.dia_de_pago <= ULTIMO_DIA_DE_CICLO else DIA_DE_CICLO_ALTERNATIVO
+    hoy = date.today()
+    venc = con_dia(hoy.year, hoy.month, dia_efectivo)
+    if venc < hoy:
+        # Ese día ya pasó este mes → su próximo vencimiento es el mes que viene.
+        venc = sumar_meses(venc, 1, dia_efectivo)
+    # La "activación" se ancla un mes antes del próximo vencimiento, para que el
+    # día de pago que el sistema deriva (dia_de_pago) coincida con el real y no
+    # quede una fecha de activación en el futuro.
+    base = sumar_meses(venc, -1, dia_efectivo)
+
+    cliente.estado = models.EstadoCliente.activo
+    cliente.aprobado_por_id = current_user.id
+    cliente.fecha_aprobacion = ahora_utc()
+    cliente.fecha_instalacion = base
+    cliente.fecha_ultima_activacion = base
+    cliente.fecha_vencimiento = venc
+    cliente.tecnico_instalador_id = current_user.id
+
+    historial = models.Historial(
+        cliente_id=cliente.id,
+        tipo=models.TipoHistorial.activacion,
+        descripcion=(
+            f"Alta de cliente migrado por {current_user.nombre} — activado "
+            f"directamente desde la oficina, sin instalación en campo. "
+            f"Día de pago: {dia_efectivo}."
+        ),
+        usuario_id=current_user.id,
+    )
+    db.add(historial)
+    db.commit()
+
+    # Vincular el secreto que YA existe en el router. Para un migrado,
+    # _crear_secreto_pppoe lo detecta y no crea uno nuevo. No se bloquea si el
+    # router no contesta: el alta ya quedó guardada. NO se envía WhatsApp.
+    mt = _crear_secreto_pppoe(db, cliente)
+    if mt.get("ya_existia"):
+        mikrotik_msg = "El secreto PPPoE ya existía en el router (cliente migrado) — se vinculó."
+    elif mt.get("ok"):
+        mikrotik_msg = "Secreto PPPoE verificado en el router."
+    else:
+        mikrotik_msg = mt.get("error") or "No se pudo contactar el router ahora; el alta quedó guardada igual."
+
+    db.refresh(cliente)
+    cliente_full = db.query(models.Cliente).options(
+        joinedload(models.Cliente.zona),
+        joinedload(models.Cliente.plan),
+    ).filter(models.Cliente.id == cliente_id).first()
+    out = schemas.ClienteOut.model_validate(cliente_full).model_dump(mode="json")
+    out["monto_mensual"] = monto_mensual(cliente_full, cliente_full.plan)
+    out["monto_mensual_detalle"] = detalle_monto(cliente_full, cliente_full.plan)
+    return {
+        "cliente": out,
+        "estado": "activo",
+        "mikrotik_ok": mt.get("ok", False),
+        "mikrotik_msg": mikrotik_msg,
+    }
 
 
 @router.post("/{cliente_id}/rechazar")

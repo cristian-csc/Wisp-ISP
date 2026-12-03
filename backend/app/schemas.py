@@ -479,6 +479,27 @@ class ClienteActivarSatelitalRequest(BaseModel):
     equipo_fecha_entrega: Optional[date] = None
 
 
+class ClienteActivarMigradoRequest(BaseModel):
+    """Alta directa de un cliente migrado (del sistema anterior): queda activo
+    de una vez, desde la oficina, sin pasar por el técnico ni por ningún
+    mensaje de bienvenida.
+
+    El cliente ya existía en el router y ya venía pagando, así que no hay nada
+    que instalar en campo; acá solo se lo registra para que entre al cobro y a
+    la suspensión. La planta (caja/borne/ONU) se completa aparte con
+    /datos-de-instalacion, que admite que falten datos.
+    """
+    # El día del mes en que el cliente paga, heredado del sistema viejo. Se le
+    # aplica la misma regla que a todos (ver facturacion.dia_de_pago): del 26
+    # en adelante el cobro cae el 1, para que el corte no caiga en un día que
+    # algunos meses no tienen.
+    dia_de_pago: int = Field(..., ge=1, le=31)
+    # La IP que el cliente YA tiene en el router (la pantalla la propone sola,
+    # igual que la aprobación). Opcional: sin ella el alta igual se guarda, pero
+    # el corte por IP no puede actuar hasta completarla desde la ficha.
+    ip_estatica: Optional[str] = None
+
+
 class ClienteBorneCajaOut(BaseModel):
     id: int
     codigo: str
