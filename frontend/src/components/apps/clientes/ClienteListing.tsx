@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from 'src/components/ui/select';
 import ClienteCreateDialog from './ClienteCreateDialog';
+import ClienteMigrarDialog from './ClienteMigrarDialog';
 import ClienteVistaRapida from './ClienteVistaRapida';
 import AprobarClienteDialog from './AprobarClienteDialog';
 import {
@@ -112,6 +113,7 @@ const ClienteListing = ({ filter, setFilter, resumen, currentUser, tipo }: Props
   const [cortando, setCortando] = useState<ClienteListItem | null>(null);
   const [mesesPausa, setMesesPausa] = useState('1');
   const [crearOpen, setCrearOpen] = useState(false);
+  const [migrarOpen, setMigrarOpen] = useState(false);
   /** El cliente que se está mirando por encima. Tocar el nombre abre esto y
    *  no la ficha: así no se pierden el filtro, la búsqueda ni la página. */
   const [vistaRapida, setVistaRapida] = useState<ClienteListItem | null>(null);
@@ -222,9 +224,23 @@ const ClienteListing = ({ filter, setFilter, resumen, currentUser, tipo }: Props
       {/* Registrar a la izquierda; zona y buscador a la derecha. En pantalla
           chica se reparten en varias filas en vez de desbordarse. */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <Button onClick={() => setCrearOpen(true)} className="rounded-md whitespace-nowrap">
-          Registrar cliente
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setCrearOpen(true)} className="rounded-md whitespace-nowrap">
+            Registrar cliente
+          </Button>
+          {/* Migrar: solo admin, y solo en las secciones de red propia (fibra/
+              inalámbrico). Un satelital no se migra por aquí. */}
+          {puedeAprobar(currentUser?.rol) && tipo !== undefined && (
+            <Button
+              variant="outline"
+              onClick={() => setMigrarOpen(true)}
+              className="rounded-md whitespace-nowrap"
+            >
+              <Icon icon="tabler:transfer-in" height={16} className="mr-1.5" />
+              Migrar cliente antiguo
+            </Button>
+          )}
+        </div>
 
         <div className="flex gap-3 flex-wrap w-full sm:w-auto sm:ml-auto">
           {/* Los cuatro estados que no tienen tarjeta arriba. Sin esto no
@@ -619,6 +635,13 @@ const ClienteListing = ({ filter, setFilter, resumen, currentUser, tipo }: Props
         open={crearOpen}
         onOpenChange={setCrearOpen}
         onCreated={reload}
+        tipoInicial={tipo}
+      />
+
+      <ClienteMigrarDialog
+        open={migrarOpen}
+        onOpenChange={setMigrarOpen}
+        onDone={reload}
         tipoInicial={tipo}
       />
     </div>

@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from 'src/components/ui/select';
+import { Switch } from 'src/components/ui/switch';
 import {
   consultarDocumento,
   type ConsultaDocumento,
