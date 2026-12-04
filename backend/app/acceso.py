@@ -173,6 +173,7 @@ REGLAS: dict[tuple[str, str], Regla] = {
     ("POST", "/api/pagos/{pago_id}/reenviar-whatsapp"): _PAGOS,
     ("GET", "/api/pagos/clientes-cortados"): _SOLO_PAGOS,
     ("GET", "/api/pagos/clientes-sin-pago"): _SOLO_PAGOS,
+    ("GET", "/api/pagos/recaudado-hoy"): _SOLO_PAGOS,
     ("GET", "/api/pagos/exportar"): _SOLO_PAGOS,
     ("GET", "/api/pagos/pausas-por-vencer"): _SOLO_PAGOS,
     ("GET", "/api/pagos/reporte-caja"): _CAJA,

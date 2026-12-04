@@ -17,8 +17,17 @@ se pasa por `a_utc()` antes de compararlo o guardarlo, y la hora de "ahora"
 se pide a `ahora_utc()`. Asi los dos lados de cualquier comparacion llevan
 zona siempre, en las dos bases.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
+from zoneinfo import ZoneInfo
 from typing import Optional
+
+_LIMA = ZoneInfo("America/Lima")
+
+
+def hoy_lima() -> date:
+    """La fecha de HOY en Lima (UTC-5). Es la que cuenta para la caja del día:
+    cerca de medianoche no coincide con la del servidor si corre en UTC."""
+    return datetime.now(_LIMA).date()
 
 
 def ahora_utc() -> datetime:

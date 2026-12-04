@@ -150,6 +150,13 @@ export async function getResumenMensual(anio?: number): Promise<ResumenMes[]> {
   return data;
 }
 
+/** Lo recaudado HOY (zona Lima): suma de los pagos efectivos cuya FECHA DE PAGO
+ *  es la de hoy — no el mes del servicio, no cortes temporales. */
+export async function getRecaudadoHoy(): Promise<{ fecha: string; total: number; cantidad: number }> {
+  const { data } = await api.get('/pagos/recaudado-hoy');
+  return data;
+}
+
 export type ClienteMoroso = ClienteListItem & { mes_que_debe: string; dias_atraso: number };
 
 export async function getClientesSinPago(): Promise<ClienteMoroso[]> {

@@ -43,7 +43,7 @@ import {
   deletePago,
   subirComprobantePago,
   getComprobanteBlobUrl,
-  getResumenMensual,
+  getRecaudadoHoy,
   getClientesSinPago,
   type ClienteMoroso,
   getClientesCortados,
@@ -251,7 +251,7 @@ const Pagos = () => {
   const [compromisoFecha, setCompromisoFecha] = useState('');
   const [compromisoError, setCompromisoError] = useState<string | null>(null);
   const [guardandoCompromiso, setGuardandoCompromiso] = useState(false);
-  const [ingresosMes, setIngresosMes] = useState(0);
+  const [recaudadoHoy, setRecaudadoHoy] = useState(0);
 
   // ── Cliente seleccionado + formulario de cobro (inline "Cobro rápido") ──
   const [clienteSel, setClienteSel] = useState<ClienteListItem | null>(null);
@@ -297,15 +297,14 @@ const Pagos = () => {
   }
 
   async function reloadResumen() {
-    const [resumen, morosos, cortadosData, pausasData, compromisosData] = await Promise.all([
-      getResumenMensual().catch(() => []),
+    const [recaudado, morosos, cortadosData, pausasData, compromisosData] = await Promise.all([
+      getRecaudadoHoy().catch(() => ({ total: 0, fecha: '', cantidad: 0 })),
       getClientesSinPago(),
       getClientesCortados(),
       getPausasPorVencer(),
       getCompromisosVigentes(),
     ]);
-    const actual = resumen.find((r) => r.mes === mesActual);
-    setIngresosMes(actual?.ingresos ?? 0);
+    setRecaudadoHoy(recaudado.total ?? 0);
     setSinPago(morosos);
     setCortados(cortadosData);
     setPausas(pausasData);
@@ -582,8 +581,8 @@ const Pagos = () => {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatPago
           icono="tabler:cash"
-          etiqueta="Recaudado este mes"
-          valor={`S/ ${ingresosMes.toFixed(2)}`}
+          etiqueta="Recaudado hoy"
+          valor={`S/ ${recaudadoHoy.toFixed(2)}`}
           tono="success"
         />
         <StatPago
@@ -604,8 +603,13 @@ const Pagos = () => {
 
       {/* ── Buscador principal ── */}
       <div>
+        {/* value=null: el buscador queda siempre listo para buscar y no
+            duplica una "franja" del cliente ya elegido (ese vive en la ficha).
+            key resetea el texto al elegir uno. Seleccionar/cambiar/limpiar se
+            hace desde aquí y desde la X de la ficha. */}
         <ClienteSearchInput
-          value={clienteSel}
+          key={clienteSel?.id ?? 'vacio'}
+          value={null}
           onChange={(c) => seleccionarCliente(c, true)}
           placeholder="Buscar cliente por nombre, DNI o usuario PPPoE"
         />
@@ -613,7 +617,7 @@ const Pagos = () => {
 
       {/* ── Ficha rápida + Cobro rápido ── */}
       {clienteSel ? (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
           {/* Ficha rápida del cliente */}
           <CardBox className="!p-0 overflow-hidden">
             <div
@@ -1377,15 +1381,19 @@ function StatPago({
     error: 'bg-lighterror text-error-text',
   };
   return (
-    <CardBox>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${colores[tono]}`}>
-          <Icon icon={icono} height={22} />
+    <CardBox className="!p-4">
+      <div className="flex items-center gap-3">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${colores[tono]}`}>
+          <Icon icon={icono} height={20} />
         </span>
-        {chip && <Badge className={`${chipColor[tono]} rounded-full`}>{chip}</Badge>}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className="truncate text-xs text-muted-foreground">{etiqueta}</p>
+            {chip && <Badge className={`${chipColor[tono]} shrink-0 rounded-full text-[10px]`}>{chip}</Badge>}
+          </div>
+          <p className="text-xl font-bold leading-tight tabular-nums">{valor}</p>
+        </div>
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">{etiqueta}</p>
-      <p className="text-2xl font-bold tabular-nums">{valor}</p>
     </CardBox>
   );
 }

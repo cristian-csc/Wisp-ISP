@@ -19,6 +19,7 @@ from .auth import get_current_user, require_roles
 from ..config import settings
 from ..lineas import etiqueta as etiqueta_linea
 from ..facturacion import dia_de_pago, con_dia, primer_vencimiento
+from ..tiempo import hoy_lima
 from ..billing import monto_mensual, detalle_monto
 from ..recibos import DatosRecibo, LineaRecibo, etiqueta_mes, generar_recibo_pdf
 from ..mensajeria import enviar_archivo, enviar_texto, oculta
@@ -732,6 +733,30 @@ def resumen_mensual(
         })
 
     return result
+
+
+@router.get("/recaudado-hoy")
+def recaudado_hoy(
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(
+        require_roles(models.RolUsuario.admin, models.RolUsuario.atencion_cliente)
+    ),
+):
+    """Lo recaudado HOY (zona Lima): suma de los pagos efectivos (estado pagado)
+    cuya FECHA DE PAGO es la de hoy. No cuenta cortes temporales ni usa el mes
+    del servicio (mes_pagado): solo lo que entró a caja hoy. Misma regla de
+    efectividad que la caja del día, anclada a la fecha de Lima para no
+    desfasarse cerca de medianoche."""
+    hoy = hoy_lima()
+    total = db.query(func.coalesce(func.sum(models.Pago.monto), 0)).filter(
+        models.Pago.fecha_pago == hoy,
+        models.Pago.estado == models.EstadoPago.pagado,
+    ).scalar()
+    cantidad = db.query(func.count(models.Pago.id)).filter(
+        models.Pago.fecha_pago == hoy,
+        models.Pago.estado == models.EstadoPago.pagado,
+    ).scalar()
+    return {"fecha": hoy.isoformat(), "total": float(total or 0), "cantidad": int(cantidad or 0)}
 
 
 def _datos_caja(db: Session, fecha: Optional[date], zona_id: Optional[int]) -> dict:
