@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Icon } from '@iconify/react';
 import { toast } from 'sonner';
 import CardBox from 'src/components/shared/CardBox';
-import StatCard from 'src/components/shared/StatCard';
 import ConfirmDialog from 'src/components/shared/ConfirmDialog';
 import BotonDescargarReporte from 'src/components/shared/BotonDescargarReporte';
 import { useCurrentUser } from 'src/lib/useCurrentUser';
@@ -11,6 +10,7 @@ import { puedeAccion } from 'src/lib/permisos';
 import { Badge } from 'src/components/ui/badge';
 import { Button } from 'src/components/ui/button';
 import { Input } from 'src/components/ui/input';
+import { Textarea } from 'src/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -32,8 +32,6 @@ import {
   FormCallout,
   FormDialog,
   FormField,
-  FormGrid,
-  FormSection,
 } from 'src/components/shared/form';
 import ClienteSearchInput from 'src/components/apps/pagos/ClienteSearchInput';
 import CarritoMeses from 'src/components/apps/pagos/CarritoMeses';
@@ -57,6 +55,7 @@ import {
   type EstadoPago,
   type ClienteCortado,
 } from 'src/lib/pagos';
+import { enviarAvisoCobro, enviarMensajeCliente } from 'src/lib/whatsapp';
 import {
   reactivarCliente,
   darCompromisoPago,
@@ -91,6 +90,37 @@ function tiempoDesde(iso: string | null): string {
   return anios === 1 ? 'hace 1 año' : `hace ${anios} años`;
 }
 
+/** Días hasta el vencimiento (negativo = ya venció). Anclado a mediodía para
+ *  que la zona horaria no corra el día. */
+function diasHastaVenc(iso: string | null): number | null {
+  if (!iso) return null;
+  const venc = new Date(`${iso.slice(0, 10)}T12:00:00`).getTime();
+  return Math.round((venc - Date.now()) / 86400000);
+}
+
+function etiquetaVenc(dias: number | null): string {
+  if (dias == null) return 'Sin vencimiento';
+  if (dias < -1) return `Venció hace ${Math.abs(dias)} días`;
+  if (dias === -1) return 'Venció ayer';
+  if (dias === 0) return 'Vence hoy';
+  if (dias === 1) return 'Vence en 1 día';
+  return `Vence en ${dias} días`;
+}
+
+function tonoVenc(dias: number | null): string {
+  if (dias == null) return 'bg-muted text-muted-foreground';
+  if (dias < 0) return 'bg-lighterror text-error-text';
+  if (dias <= 2) return 'bg-lightwarning text-warning-text';
+  return 'bg-lightsuccess text-success-text';
+}
+
+/** Fecha "2026-12-05" → "05/12/2026" (para la ficha y el recordatorio). */
+function fechaCorta(iso: string | null): string {
+  if (!iso) return '—';
+  const [a, m, d] = iso.slice(0, 10).split('-');
+  return `${d}/${m}/${a}`;
+}
+
 const ESTADO_LABEL: Record<EstadoPago, string> = {
   pagado: 'Al día',
   pendiente: 'Pendiente',
@@ -103,6 +133,23 @@ const ESTADO_BADGE: Record<EstadoPago, string> = {
   pendiente: 'bg-lightwarning text-warning-text',
   vencido: 'bg-lighterror text-error-text',
   corte_temporal: 'bg-muted text-muted-foreground',
+};
+
+const ESTADO_CLIENTE_LABEL: Record<string, string> = {
+  activo: 'Activo',
+  suspendido: 'Suspendido',
+  pausado: 'Pausado',
+  aprobado: 'Aprobado',
+  no_instalado: 'No instalado',
+  pendiente_aprobacion: 'Pendiente',
+  anulado: 'Anulado',
+  rechazado: 'Rechazado',
+};
+
+const ESTADO_CLIENTE_BADGE: Record<string, string> = {
+  activo: 'bg-lightsuccess text-success-text',
+  suspendido: 'bg-lighterror text-error-text',
+  pausado: 'bg-lightinfo text-info-text',
 };
 
 const METODOS_PAGO = [
@@ -118,9 +165,7 @@ const hoy = new Date().toISOString().split('T')[0];
 const mesActual = hoy.slice(0, 7);
 
 /** El mes que el cliente realmente debe según su propio ciclo (fecha de
- * vencimiento), no el mes calendario — así un pago de gracia hecho el 1 de
- * octubre para un cliente que vence el 29 de septiembre se sugiere como
- * "2026-09" automáticamente, en vez de "2026-10" por defecto. */
+ * vencimiento), no el mes calendario. */
 function mesQueDebe(c: ClienteListItem | null): string {
   return c?.fecha_vencimiento ? c.fecha_vencimiento.slice(0, 7) : mesActual;
 }
@@ -129,6 +174,21 @@ function labelAtraso(dias: number): string {
   if (dias <= 0) return 'Vence hoy';
   if (dias === 1) return '1 día de atraso';
   return `${dias} días de atraso`;
+}
+
+/** El recordatorio de pago, armado con los datos REALES del cliente. Es una
+ *  vista previa: al enviar, el servidor arma y manda el texto definitivo. */
+function textoRecordatorio(c: ClienteListItem | null): string {
+  if (!c) return '';
+  const nombre = c.nombre.split(' ')[0];
+  const plan = c.plan?.nombre ?? 'Internet';
+  const venc = fechaCorta(c.fecha_vencimiento);
+  const monto = c.monto_mensual != null ? c.monto_mensual.toFixed(2) : '—';
+  return (
+    `Hola ${nombre}, te recordamos que tu servicio de internet (${plan}) vence el ${venc}.\n\n` +
+    `Puedes realizar tu pago de S/ ${monto} para evitar la suspensión del servicio.\n\n` +
+    `¡Gracias por tu preferencia!`
+  );
 }
 
 type CategoriaControl = 'atrasado' | 'cortado' | 'pausado' | 'con_compromiso';
@@ -148,12 +208,23 @@ const CATEGORIA_FILTRO_LABEL: Record<'todos' | CategoriaControl, string> = {
   con_compromiso: 'Con compromiso de pago',
 };
 
+const SITUACION_LABEL: Record<CategoriaControl, { texto: string; clase: string }> = {
+  atrasado: { texto: 'Atrasado', clase: 'bg-lighterror text-error-text' },
+  cortado: { texto: 'Cortado', clase: 'bg-lighterror text-error-text' },
+  pausado: { texto: 'Pausado', clase: 'bg-lightinfo text-info-text' },
+  con_compromiso: { texto: 'Con compromiso', clase: 'bg-lightprimary text-primary-text' },
+};
+
 const Pagos = () => {
   const { user } = useCurrentUser();
-  /** Atención al cliente cobra, pero no corrige el histórico:
-   *  borrar un pago queda para administración. */
+  /** Atención al cliente cobra, pero no corrige el histórico. */
   const puedeBorrarPago = puedeAccion('pagos.borrar', user?.rol);
   const navigate = useNavigate();
+
+  const cobroRef = useRef<HTMLDivElement | null>(null);
+  const buscadorRef = useRef<HTMLDivElement | null>(null);
+  const historialRef = useRef<HTMLDivElement | null>(null);
+
   const [pagos, setPagos] = useState<Pago[]>([]);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -178,15 +249,11 @@ const Pagos = () => {
   const [compromisoError, setCompromisoError] = useState<string | null>(null);
   const [guardandoCompromiso, setGuardandoCompromiso] = useState(false);
   const [ingresosMes, setIngresosMes] = useState(0);
-  const [gastosMes, setGastosMes] = useState(0);
 
-  const [open, setOpen] = useState(false);
+  // ── Cliente seleccionado + formulario de cobro (inline "Cobro rápido") ──
   const [clienteSel, setClienteSel] = useState<ClienteListItem | null>(null);
   const [subtotal, setSubtotal] = useState('');
-  // Rebaja que decide quien cobra; el total a pagar sale de restarla
   const [descuento, setDescuento] = useState('0');
-  // Costo de instalación: solo aparece en el primer pago de un cliente de una
-  // zona que lo cobra. Precargado por el servidor y editable (0 lo quita).
   const [cargoInstalacion, setCargoInstalacion] = useState('');
   const [aplicaInstalacion, setAplicaInstalacion] = useState(false);
   const [mesPagado, setMesPagado] = useState(mesActual);
@@ -194,11 +261,15 @@ const Pagos = () => {
   const [metodoPago, setMetodoPago] = useState('efectivo');
   const [numeroOperacion, setNumeroOperacion] = useState('');
   const [comprobanteFile, setComprobanteFile] = useState<File | null>(null);
-  // Meses que paga de una vez. Con más de uno, el monto pasa a ser el total
-  // cobrado y el backend lo reparte entre los meses cubiertos.
   const [mesesPago, setMesesPago] = useState('1');
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+
+  // ── WhatsApp (recordatorio y mensaje personalizado) ──
+  const [enviandoAviso, setEnviandoAviso] = useState(false);
+  const [mensajeCliente, setMensajeCliente] = useState<ClienteListItem | null>(null);
+  const [mensajeTexto, setMensajeTexto] = useState('');
+  const [enviandoMensaje, setEnviandoMensaje] = useState(false);
 
   const [borrando, setBorrando] = useState<Pago | null>(null);
   const [comprobanteAbierto, setComprobanteAbierto] = useState<{ pago: Pago; url: string } | null>(null);
@@ -224,7 +295,6 @@ const Pagos = () => {
 
   async function reloadResumen() {
     const [resumen, morosos, cortadosData, pausasData, compromisosData] = await Promise.all([
-      // Las cifras globales son de gerencia: sin ese permiso el resto carga igual.
       getResumenMensual().catch(() => []),
       getClientesSinPago(),
       getClientesCortados(),
@@ -233,7 +303,6 @@ const Pagos = () => {
     ]);
     const actual = resumen.find((r) => r.mes === mesActual);
     setIngresosMes(actual?.ingresos ?? 0);
-    setGastosMes(actual?.gastos ?? 0);
     setSinPago(morosos);
     setCortados(cortadosData);
     setPausas(pausasData);
@@ -254,8 +323,7 @@ const Pagos = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mesSel, anioSel, estadoFiltro]);
 
-  /** Pregunta al servidor si a este cliente le toca cobro de instalación y lo
-   *  precarga (editable). Solo informa; no cobra nada. */
+  /** Pregunta al servidor si a este cliente le toca cobro de instalación. */
   async function cargarInstalacion(c: ClienteListItem | null) {
     if (!c) {
       setAplicaInstalacion(false);
@@ -272,39 +340,37 @@ const Pagos = () => {
     }
   }
 
-  function abrirRegistrarPago(clientePreseleccionado?: ClienteListItem) {
-    setClienteSel(clientePreseleccionado ?? null);
-    cargarInstalacion(clientePreseleccionado ?? null);
-    setSubtotal(
-      clientePreseleccionado?.monto_mensual != null
-        ? clientePreseleccionado.monto_mensual.toFixed(2)
-        : '',
-    );
+  /** Deja listo el formulario de cobro para este cliente (sin diálogo: el
+   *  "Cobro rápido" vive inline a la derecha). */
+  function seleccionarCliente(c: ClienteListItem | null, irACobro = false) {
+    setClienteSel(c);
+    cargarInstalacion(c);
+    setSubtotal(c?.monto_mensual != null ? c.monto_mensual.toFixed(2) : '');
     setDescuento('0');
-    setMesPagado(mesQueDebe(clientePreseleccionado ?? null));
+    setMesPagado(mesQueDebe(c));
     setFechaPago(hoy);
     setMetodoPago('efectivo');
     setNumeroOperacion('');
     setComprobanteFile(null);
     setMesesPago('1');
     setError(null);
-    setOpen(true);
+    if (irACobro && c) {
+      requestAnimationFrame(() => cobroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
   }
 
-  /** Subtotal = lo que suman los meses del carrito. El descuento lo decide
-   *  quien cobra y el total a pagar es la resta: así queda constancia de los
-   *  tres números, como en una boleta. */
+  function limpiarCobro() {
+    seleccionarCliente(clienteSel);
+  }
+
   const cuotaCliente = clienteSel?.monto_mensual ?? 0;
   const mesesNum = Number(mesesPago) || 1;
   const subtotalNum = Number(subtotal) || 0;
   const descuentoNum = Number(descuento) || 0;
   const totalAPagar = subtotalNum - descuentoNum;
-  // El costo de instalación va aparte de la mensualidad: no entra en el
-  // descuento ni en el `monto`, se suma al total que entra a caja.
   const cargoInstalacionNum = aplicaInstalacion ? Number(cargoInstalacion) || 0 : 0;
   const totalACobrar = totalAPagar + cargoInstalacionNum;
 
-  /** Al agregar o quitar un mes, el subtotal se recalcula con la cuota. */
   function cambiarMeses(cantidad: number) {
     setMesesPago(String(cantidad));
     if (cuotaCliente) setSubtotal((cuotaCliente * cantidad).toFixed(2));
@@ -331,9 +397,6 @@ const Pagos = () => {
         numero_operacion: numeroOperacion || undefined,
         meses: mesesNum,
         descuento: descuentoNum,
-        // Solo cuando la zona cobra instalación y es el primer pago. Se manda
-        // explícito (incluido 0 si quien cobra lo quitó) para que lo guardado
-        // coincida con lo que vio en pantalla.
         cargo_instalacion: aplicaInstalacion ? cargoInstalacionNum : undefined,
       });
       if (comprobanteFile) {
@@ -343,10 +406,13 @@ const Pagos = () => {
           // El pago ya se registró — el comprobante se puede adjuntar después.
         }
       }
-      setOpen(false);
       reload();
       reloadResumen();
-      toast.success('Pago registrado');
+      toast.success('Pago registrado', {
+        description: 'Imprime el recibo si lo necesitas.',
+        action: { label: 'Ver recibo', onClick: () => setReciboAbierto(pago.id) },
+      });
+      limpiarCobro();
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? 'No se pudo registrar el pago');
     } finally {
@@ -364,9 +430,6 @@ const Pagos = () => {
     }
   }
 
-  /** Quien atiende se equivoca de cliente —son dos nombres parecidos en
-   *  una lista larga— y hasta ahora el plazo quedaba puesto hasta que
-   *  vencía solo. Esto lo deshace, y queda escrito quién lo deshizo. */
   async function handleQuitarCompromiso() {
     if (!quitandoCompromiso) return;
     const quien = quitandoCompromiso;
@@ -404,6 +467,39 @@ const Pagos = () => {
     }
   }
 
+  async function handleEnviarAviso(c: ClienteListItem) {
+    if (enviandoAviso) return;
+    setEnviandoAviso(true);
+    try {
+      await enviarAvisoCobro(c.id);
+      toast.success(`Recordatorio enviado a ${c.nombre.split(' ')[0]}`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail ?? 'No se pudo enviar el recordatorio por WhatsApp');
+    } finally {
+      setEnviandoAviso(false);
+    }
+  }
+
+  function abrirMensaje(c: ClienteListItem) {
+    setMensajeCliente(c);
+    setMensajeTexto('');
+  }
+
+  async function handleEnviarMensaje() {
+    if (!mensajeCliente || !mensajeTexto.trim()) return;
+    setEnviandoMensaje(true);
+    try {
+      await enviarMensajeCliente(mensajeCliente.id, mensajeTexto.trim());
+      toast.success('Mensaje enviado por WhatsApp');
+      setMensajeCliente(null);
+      setMensajeTexto('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail ?? 'No se pudo enviar el mensaje');
+    } finally {
+      setEnviandoMensaje(false);
+    }
+  }
+
   async function handleEliminar() {
     if (!borrando) return;
     try {
@@ -428,12 +524,7 @@ const Pagos = () => {
     }
   }
 
-  // Orden alfabético fijo (no por categoría) — así una fila no "salta" de
-  // posición al cortar/reactivar, solo cambia su propio badge y botón.
-  // Quien tiene un compromiso vigente aparece SOLO en esa categoría,
-  // aunque también esté atrasado: su situación de hoy es que se le dio
-  // plazo. Dos filas del mismo cliente diciendo cosas distintas es como se
-  // le cobra dos veces a alguien.
+  // Lista de clientes que requieren atención (orden alfabético estable).
   const conPlazo = new Set(compromisos.map((c) => c.id));
   const controlClientes: ClienteControl[] = [
     ...compromisos.map((c) => ({ ...c, categoria: 'con_compromiso' as const })),
@@ -445,13 +536,17 @@ const Pagos = () => {
     ? controlClientes
     : controlClientes.filter((c) => c.categoria === controlFiltro);
 
+  const diasVenc = diasHastaVenc(clienteSel?.fecha_vencimiento ?? null);
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-between items-center flex-wrap gap-3">
-        <h1 className="text-2xl">Pagos</h1>
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Baja el historial completo, no solo la página que se ve, y
-              respetando los filtros que estén puestos en la tabla. */}
+      {/* ── Encabezado ── */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Pagos</h1>
+          <p className="text-sm text-muted-foreground">Cobros, recordatorios y compromisos</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <BotonDescargarReporte
             etiqueta="Descargar reporte"
             titulo="Historial de pagos, con los filtros puestos"
@@ -463,47 +558,330 @@ const Pagos = () => {
               })
             }
           />
-          <Button onClick={() => abrirRegistrarPago()}>Registrar pago</Button>
+          <Button
+            onClick={() => buscadorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+          >
+            <Icon icon="tabler:receipt-2" height={16} className="mr-1.5" />
+            Registrar pago
+          </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <StatCard
+      {/* ── Tres tarjetas ── */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatPago
           icono="tabler:cash"
           etiqueta="Recaudado este mes"
           valor={`S/ ${ingresosMes.toFixed(2)}`}
           tono="success"
         />
-        <StatCard
-          icono="tabler:alert-triangle"
-          etiqueta="Clientes sin pagar"
-          valor={sinPago.length}
-          tono="warning"
+        <StatPago
+          icono="tabler:calendar-check"
+          etiqueta="Con compromiso de pago"
+          valor={compromisos.length}
+          tono="primary"
+          chip={compromisos.length > 0 ? 'Prometieron pagar' : undefined}
         />
-        <StatCard
-          icono="tabler:receipt-2"
-          etiqueta="Gastos este mes"
-          valor={`S/ ${gastosMes.toFixed(2)}`}
+        <StatPago
+          icono="tabler:alert-triangle"
+          etiqueta="Clientes con retraso"
+          valor={sinPago.length}
           tono="error"
+          chip={sinPago.length > 0 ? 'Requieren atención' : undefined}
         />
       </div>
 
-      {controlClientes.length > 0 && (
-        <CardBox>
-          <div className="flex items-center justify-between mb-3 flex-wrap gap-3">
-            <h3 className="text-sm font-semibold">Control de clientes</h3>
-            <Select value={controlFiltro} onValueChange={(v) => setControlFiltro(v as typeof controlFiltro)}>
-              <SelectTrigger className="w-64">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(CATEGORIA_FILTRO_LABEL) as Array<'todos' | CategoriaControl>).map((k) => (
-                  <SelectItem key={k} value={k}>
-                    {CATEGORIA_FILTRO_LABEL[k]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      {/* ── Buscador principal ── */}
+      <div ref={buscadorRef}>
+        <ClienteSearchInput
+          value={clienteSel}
+          onChange={(c) => seleccionarCliente(c, true)}
+          placeholder="Buscar cliente por nombre, DNI o usuario PPPoE"
+        />
+      </div>
+
+      {/* ── Ficha rápida + Cobro rápido ── */}
+      {clienteSel ? (
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          {/* Ficha rápida del cliente */}
+          <CardBox className="!p-0 overflow-hidden">
+            <div
+              className="flex items-center justify-between gap-3 px-5 py-4 text-white"
+              style={{ background: 'linear-gradient(145deg, #1f1f1f, #000000)' }}
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10">
+                  <Icon icon="tabler:user" height={22} />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-lg font-semibold">{clienteSel.nombre}</p>
+                  <p className="truncate text-sm text-white/70">
+                    {clienteSel.tipo_documento === 'ruc' ? 'RUC' : 'DNI'}{' '}
+                    {clienteSel.tipo_documento === 'ruc' ? clienteSel.ruc : clienteSel.dni} · {clienteSel.zona?.nombre ?? '—'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClienteSel(null)}
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-white/80 transition-ui hover:bg-white/20"
+                aria-label="Cerrar ficha"
+              >
+                <Icon icon="tabler:x" height={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-4 p-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className={`${ESTADO_CLIENTE_BADGE[clienteSel.estado] ?? 'bg-muted text-muted-foreground'} rounded-md`}>
+                  {ESTADO_CLIENTE_LABEL[clienteSel.estado] ?? clienteSel.estado}
+                </Badge>
+                <Badge className="bg-muted text-foreground rounded-md">{clienteSel.plan?.nombre ?? 'Sin plan'}</Badge>
+                {clienteSel.monto_mensual != null && (
+                  <Badge className="bg-muted text-foreground rounded-md">S/ {clienteSel.monto_mensual.toFixed(2)} al mes</Badge>
+                )}
+                <Badge className={`${tonoVenc(diasVenc)} rounded-md`}>
+                  <Icon icon="tabler:calendar" height={12} className="mr-1" />
+                  {etiquetaVenc(diasVenc)}
+                </Badge>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <DatoFicha icono="tabler:phone" etiqueta="Teléfono" valor={clienteSel.telefono ?? '—'} />
+                <DatoFicha icono="tabler:stack-2" etiqueta="Plan" valor={clienteSel.plan?.nombre ?? '—'} />
+                <DatoFicha icono="tabler:map-pin" etiqueta="Zona" valor={clienteSel.zona?.nombre ?? '—'} />
+                <DatoFicha icono="tabler:calendar-event" etiqueta="Fecha de vencimiento" valor={fechaCorta(clienteSel.fecha_vencimiento)} />
+                <DatoFicha icono="tabler:router" etiqueta="Usuario PPPoE" valor={clienteSel.usuario_pppoe} mono />
+                <DatoFicha icono="tabler:clock" etiqueta="Tiempo" valor={etiquetaVenc(diasVenc)} />
+              </div>
+
+              {diasVenc != null && diasVenc <= 2 && (
+                <FormCallout tone={diasVenc < 0 ? 'error' : 'warning'}>
+                  <span className="font-semibold">Próximo vencimiento. </span>
+                  {diasVenc < 0
+                    ? `El servicio venció el ${fechaCorta(clienteSel.fecha_vencimiento)}.`
+                    : `El servicio vence ${diasVenc === 0 ? 'hoy' : diasVenc === 1 ? 'mañana' : `en ${diasVenc} días`} (${fechaCorta(clienteSel.fecha_vencimiento)}).`}
+                </FormCallout>
+              )}
+
+              <div className="flex flex-wrap gap-2 border-t border-ld pt-4">
+                <Button size="sm" onClick={() => seleccionarCliente(clienteSel, true)}>
+                  <Icon icon="tabler:receipt-2" height={15} className="mr-1.5" />
+                  Registrar pago
+                </Button>
+                <Button size="sm" variant="outlinesuccess" disabled={enviandoAviso} onClick={() => handleEnviarAviso(clienteSel)}>
+                  <Icon icon="tabler:brand-whatsapp" height={15} className="mr-1.5" />
+                  Enviar recordatorio
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => abrirMensaje(clienteSel)}>
+                  <Icon icon="tabler:message-2" height={15} className="mr-1.5" />
+                  Mensaje personalizado
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => abrirCompromiso(clienteSel)}>
+                  <Icon icon="tabler:calendar-check" height={15} className="mr-1.5" />
+                  Generar compromiso
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => navigate(`/clientes/${clienteSel.id}`)}>
+                  <Icon icon="tabler:external-link" height={15} className="mr-1.5" />
+                  Ver ficha completa
+                </Button>
+              </div>
+            </div>
+          </CardBox>
+
+          {/* Cobro rápido */}
+          <div ref={cobroRef} className="min-w-0">
+          <CardBox>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-base font-semibold">
+                <Icon icon="tabler:credit-card" height={18} className="text-primary" />
+                Cobro rápido
+              </h3>
+              <Badge className="bg-muted text-foreground rounded-full">
+                <Icon icon="tabler:user" height={12} className="mr-1" />
+                {clienteSel.nombre}
+              </Badge>
+            </div>
+
+            <div className="flex flex-col gap-4">
+              <FormField label="Meses a pagar" htmlFor="mesPago" required wide hint="Desde este mes se arma el cobro.">
+                <Input
+                  id="mesPago"
+                  type="month"
+                  value={mesPagado}
+                  onChange={(e) => setMesPagado(e.target.value)}
+                  required
+                />
+              </FormField>
+
+              <CarritoMeses
+                mesInicio={mesPagado}
+                meses={mesesNum}
+                onChange={cambiarMeses}
+                cuota={cuotaCliente}
+              />
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <FormField label="Subtotal (S/)" htmlFor="montoPago" required>
+                  <Input
+                    id="montoPago"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={subtotal}
+                    onChange={(e) => setSubtotal(e.target.value)}
+                    required
+                  />
+                </FormField>
+                <FormField label="Descuento (S/)" htmlFor="descuentoPago" hint="0 si no hay rebaja.">
+                  <Input
+                    id="descuentoPago"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={descuento}
+                    onChange={(e) => setDescuento(e.target.value)}
+                  />
+                </FormField>
+                <div className="flex flex-col justify-end">
+                  <span className="mb-1 text-[13px] font-medium text-muted-foreground">Total a cobrar</span>
+                  <div className="flex h-10 items-center justify-end rounded-xl border border-ld bg-lightwarning px-3">
+                    <span className={`text-lg font-bold tabular-nums ${totalACobrar > 0 ? 'text-warning-text' : 'text-error-text'}`}>
+                      S/ {totalACobrar.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {aplicaInstalacion && (
+                <FormField
+                  label="Costo de instalación (S/)"
+                  htmlFor="cargoInstalacion"
+                  wide
+                  hint="Primera instalación en esta zona. Se cobra una sola vez. 0 lo quita."
+                >
+                  <FieldIcon icon="tabler:tool">
+                    <Input
+                      id="cargoInstalacion"
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      value={cargoInstalacion}
+                      onChange={(e) => setCargoInstalacion(e.target.value)}
+                    />
+                  </FieldIcon>
+                </FormField>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Método de pago">
+                  <FieldIcon icon="tabler:credit-card">
+                    <Select value={metodoPago} onValueChange={setMetodoPago}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {METODOS_PAGO.map((m) => (
+                          <SelectItem key={m.value} value={m.value}>
+                            {m.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FieldIcon>
+                </FormField>
+                <FormField
+                  label="N° de operación"
+                  htmlFor="numeroOperacionPago"
+                  hint={
+                    metodoPago !== 'efectivo' && !numeroOperacion
+                      ? 'Recomendado para Yape/Plin/transferencia/depósito.'
+                      : undefined
+                  }
+                >
+                  <FieldIcon icon="tabler:hash">
+                    <Input
+                      id="numeroOperacionPago"
+                      value={numeroOperacion}
+                      onChange={(e) => setNumeroOperacion(e.target.value.toUpperCase())}
+                      placeholder="Ej: 12345"
+                    />
+                  </FieldIcon>
+                </FormField>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Fecha de pago" htmlFor="fechaPago" required>
+                  <Input
+                    id="fechaPago"
+                    type="date"
+                    value={fechaPago}
+                    onChange={(e) => setFechaPago(e.target.value)}
+                    required
+                  />
+                </FormField>
+                <FormField label="Voucher del cliente" htmlFor="comprobantePago" hint="Foto de Yape/Plin/depósito.">
+                  <Input
+                    id="comprobantePago"
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => setComprobanteFile(e.target.files?.[0] ?? null)}
+                  />
+                </FormField>
+              </div>
+
+              {error && <FormCallout tone="error">{error}</FormCallout>}
+
+              <div className="flex items-center justify-end gap-2 border-t border-ld pt-4">
+                <Button variant="ghost" onClick={limpiarCobro} disabled={guardando}>
+                  <Icon icon="tabler:x" height={16} className="mr-1.5" />
+                  Limpiar
+                </Button>
+                <Button onClick={handleSubmit} disabled={guardando}>
+                  <Icon icon="tabler:receipt-2" height={16} className="mr-1.5" />
+                  {guardando ? 'Guardando…' : 'Guardar pago'}
+                </Button>
+              </div>
+            </div>
+          </CardBox>
+          </div>
+        </div>
+      ) : (
+        <CardBox className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+          <span className="grid size-12 place-items-center rounded-full bg-lightprimary text-primary-text">
+            <Icon icon="tabler:search" height={24} />
+          </span>
+          <p className="text-sm font-medium">Busca y selecciona un cliente para cobrar</p>
+          <p className="text-xs text-muted-foreground">
+            Por nombre, DNI o usuario PPPoE. Verás su ficha y el panel de cobro rápido aquí.
+          </p>
+        </CardBox>
+      )}
+
+      {/* ── Tres columnas inferiores ── */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        {/* Requieren atención hoy */}
+        <CardBox className="xl:col-span-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex items-center gap-2 text-base font-semibold">
+              <Icon icon="tabler:alert-triangle" height={18} className="text-warning-text" />
+              Clientes que requieren atención hoy
+              <Badge className="bg-muted text-foreground rounded-full">{controlClientes.length}</Badge>
+            </h3>
+            {controlClientes.length > 0 && (
+              <Select value={controlFiltro} onValueChange={(v) => setControlFiltro(v as typeof controlFiltro)}>
+                <SelectTrigger className="w-60">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(CATEGORIA_FILTRO_LABEL) as Array<'todos' | CategoriaControl>).map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {CATEGORIA_FILTRO_LABEL[k]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <div className="overflow-x-auto">
             <Table>
@@ -512,7 +890,6 @@ const Pagos = () => {
                   <TableHead>Cliente</TableHead>
                   <TableHead>Zona</TableHead>
                   <TableHead>Plan</TableHead>
-                  <TableHead>Cuota</TableHead>
                   <TableHead>Situación</TableHead>
                   <TableHead className="text-end">Acciones</TableHead>
                 </TableRow>
@@ -520,8 +897,8 @@ const Pagos = () => {
               <TableBody>
                 {controlFiltrados.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-6 text-muted-foreground">
-                      Nadie en esta categoría.
+                    <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
+                      {controlClientes.length === 0 ? 'Nadie requiere atención hoy. 🎉' : 'Nadie en esta categoría.'}
                     </TableCell>
                   </TableRow>
                 )}
@@ -530,104 +907,63 @@ const Pagos = () => {
                     <TableCell>
                       <button
                         type="button"
-                        className="text-sm text-primary hover:underline"
-                        onClick={() => navigate(`/clientes/${c.id}`)}
+                        className="text-start text-sm font-medium text-error hover:underline"
+                        onClick={() => seleccionarCliente(c, true)}
                       >
                         {c.nombre}
                       </button>
                     </TableCell>
                     <TableCell className="text-sm">{c.zona?.nombre ?? '—'}</TableCell>
                     <TableCell className="text-sm">{c.plan?.nombre ?? '—'}</TableCell>
-                    <TableCell className="text-sm">{c.monto_mensual != null ? `S/ ${c.monto_mensual.toFixed(2)}` : '—'}</TableCell>
                     <TableCell>
-                      <div className="flex flex-col gap-1 items-start">
-                        {c.categoria === 'atrasado' && (
-                          <Badge className={`${(c.dias_atraso ?? 0) >= 5 ? 'bg-lighterror text-error-text' : 'bg-lightwarning text-warning-text'} rounded-md`}>
-                            {labelAtraso(c.dias_atraso ?? 0)}
-                          </Badge>
-                        )}
-                        {c.categoria === 'cortado' && (
-                          <Badge className="bg-lighterror text-error-text rounded-md">
-                            Cortado {tiempoDesde(c.cortado_en ?? null)}
-                          </Badge>
-                        )}
-                        {c.categoria === 'pausado' && (
-                          <Badge className="bg-lightinfo text-info-text rounded-md">
-                            Pausado hasta {c.pausa_hasta ?? '—'}
-                          </Badge>
-                        )}
-                        {c.compromiso_pago_hasta && (
-                          <Badge className="bg-lightprimary text-primary-text rounded-md">
-                            <Icon icon="tabler:handshake" height={12} className="mr-1" />
+                      <div className="flex flex-col items-start gap-1">
+                        <Badge className={`${SITUACION_LABEL[c.categoria].clase} rounded-md`}>
+                          {c.categoria === 'atrasado'
+                            ? labelAtraso(c.dias_atraso ?? 0)
+                            : c.categoria === 'cortado'
+                              ? `Cortado ${tiempoDesde(c.cortado_en ?? null)}`
+                              : c.categoria === 'pausado'
+                                ? `Pausado hasta ${c.pausa_hasta ?? '—'}`
+                                : SITUACION_LABEL[c.categoria].texto}
+                        </Badge>
+                        {c.categoria === 'con_compromiso' && c.compromiso_pago_hasta && (
+                          <span className="text-[11px] text-muted-foreground">
                             Compromiso hasta {c.compromiso_pago_hasta}
                             {c.dias_restantes != null && (
-                              <span className="ml-1 font-normal">
-                                ({c.dias_restantes === 0
-                                  ? 'vence hoy'
-                                  : c.dias_restantes === 1
-                                    ? 'queda 1 día'
-                                    : `quedan ${c.dias_restantes} días`})
-                              </span>
+                              <> ({c.dias_restantes === 0 ? 'vence hoy' : c.dias_restantes === 1 ? 'queda 1 día' : `quedan ${c.dias_restantes} días`})</>
                             )}
-                          </Badge>
+                          </span>
                         )}
                       </div>
                     </TableCell>
                     <TableCell className="text-end">
-                      <div className="flex justify-end gap-2">
-                        {c.categoria === 'atrasado' && (
-                          <>
-                            <Button size="sm" onClick={() => abrirRegistrarPago(c)}>
-                              Registrar pago
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => abrirCompromiso(c)}>
-                              <Icon icon="tabler:handshake" height={14} className="mr-1" />
-                              Compromiso
-                            </Button>
-                          </>
-                        )}
-                        {c.categoria === 'cortado' && (
-                          <>
-                            <Button size="sm" onClick={() => abrirRegistrarPago(c)}>
-                              Registrar pago
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => abrirCompromiso(c)}>
-                              <Icon icon="tabler:handshake" height={14} className="mr-1" />
-                              Compromiso
-                            </Button>
-                          </>
-                        )}
-                        {c.categoria === 'pausado' && (
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {c.categoria === 'pausado' ? (
                           <Button size="sm" variant="outlinesuccess" onClick={() => handleReactivar(c)}>
                             <Icon icon="tabler:player-play" height={14} className="mr-1" />
                             Reactivar
                           </Button>
+                        ) : (
+                          <Button size="sm" onClick={() => seleccionarCliente(c, true)}>
+                            <Icon icon="tabler:receipt-2" height={14} className="mr-1" />
+                            Cobrar
+                          </Button>
                         )}
-                        {c.categoria === 'con_compromiso' && (
-                          <>
-                            <Button size="sm" onClick={() => abrirRegistrarPago(c)}>
-                              Registrar pago
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => abrirCompromiso(c)}
-                              title="Correr la fecha del compromiso"
-                            >
-                              <Icon icon="tabler:calendar-plus" height={14} className="mr-1" />
-                              Cambiar fecha
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="lighterror"
-                              onClick={() => setQuitandoCompromiso(c)}
-                              title="Lo puse por error: deshacerlo"
-                            >
-                              <Icon icon="tabler:eraser" height={14} className="mr-1" />
-                              Quitar
-                            </Button>
-                          </>
-                        )}
+                        <Button size="sm" variant="outlinesuccess" disabled={enviandoAviso} onClick={() => handleEnviarAviso(c)}>
+                          <Icon icon="tabler:brand-whatsapp" height={14} className="mr-1" />
+                          WhatsApp
+                        </Button>
+                        {c.categoria === 'con_compromiso' ? (
+                          <Button size="sm" variant="lighterror" onClick={() => setQuitandoCompromiso(c)} title="Quitar el compromiso">
+                            <Icon icon="tabler:eraser" height={14} className="mr-1" />
+                            Quitar
+                          </Button>
+                        ) : c.categoria !== 'pausado' ? (
+                          <Button size="sm" variant="outline" onClick={() => abrirCompromiso(c)}>
+                            <Icon icon="tabler:calendar-check" height={14} className="mr-1" />
+                            Compromiso
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -636,12 +972,82 @@ const Pagos = () => {
             </Table>
           </div>
         </CardBox>
-      )}
 
+        {/* Columna derecha: últimos cobros + recordatorio WhatsApp */}
+        <div className="flex flex-col gap-6">
+          <CardBox>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-semibold">
+                <Icon icon="tabler:receipt" height={18} className="text-primary" />
+                Últimos cobros
+              </h3>
+              <button
+                type="button"
+                className="text-xs font-medium text-primary hover:underline"
+                onClick={() => historialRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              >
+                Ver todos →
+              </button>
+            </div>
+            {pagos.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">Aún no hay cobros.</p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-border">
+                {pagos.slice(0, 5).map((p) => (
+                  <li key={p.id} className="flex items-center gap-3 py-2.5">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                      <Icon icon="tabler:file-invoice" height={18} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{p.cliente?.nombre ?? `#${p.cliente_id}`}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {p.fecha_pago} · <span className="capitalize">{p.metodo_pago}</span>
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm font-semibold text-success-text">S/ {p.monto.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBox>
+
+          <CardBox>
+            <h3 className="mb-3 flex items-center gap-2 text-base font-semibold">
+              <Icon icon="tabler:brand-whatsapp" height={18} className="text-success-text" />
+              Mensaje de recordatorio (WhatsApp)
+            </h3>
+            {clienteSel ? (
+              <>
+                <div className="rounded-xl rounded-tl-sm bg-lightsuccess p-3.5 text-sm text-success-text">
+                  <p className="whitespace-pre-wrap">{textoRecordatorio(clienteSel)}</p>
+                  <p className="mt-2 text-right text-[11px] text-success-text/70">Vista previa · datos reales</p>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => abrirMensaje(clienteSel)}>
+                    <Icon icon="tabler:pencil" height={14} className="mr-1.5" />
+                    Personalizar mensaje
+                  </Button>
+                  <Button size="sm" variant="success" disabled={enviandoAviso} onClick={() => handleEnviarAviso(clienteSel)}>
+                    <Icon icon="tabler:brand-whatsapp" height={14} className="mr-1.5" />
+                    Enviar por WhatsApp
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="py-4 text-center text-sm text-muted-foreground">
+                Selecciona un cliente para ver y enviar su recordatorio.
+              </p>
+            )}
+          </CardBox>
+        </div>
+      </div>
+
+      {/* ── Historial completo (con filtros) ── */}
+      <div ref={historialRef}>
       <CardBox>
-        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-          <h3 className="text-sm font-semibold">Historial de pagos</h3>
-          <div className="flex gap-3 flex-wrap">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-semibold">Historial de pagos</h3>
+          <div className="flex flex-wrap gap-3">
             <Select value={mesSel} onValueChange={setMesSel}>
               <SelectTrigger className="w-40">
                 <SelectValue />
@@ -689,7 +1095,7 @@ const Pagos = () => {
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
               />
               <Input
-                className="pl-9 w-56"
+                className="w-56 pl-9"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
@@ -718,7 +1124,7 @@ const Pagos = () => {
             <TableBody>
               {!loading && pagos.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                     No hay pagos registrados.
                   </TableCell>
                 </TableRow>
@@ -780,7 +1186,7 @@ const Pagos = () => {
         </div>
 
         {pages > 1 && (
-          <div className="flex items-center justify-between mt-4">
+          <div className="mt-4 flex items-center justify-between">
             <p className="text-xs text-muted-foreground">
               {total} pagos — página {page} de {pages}
             </p>
@@ -795,214 +1201,9 @@ const Pagos = () => {
           </div>
         )}
       </CardBox>
+      </div>
 
-      <FormDialog
-        open={open}
-        onOpenChange={setOpen}
-        title="Registrar pago"
-        subtitle="Cobro de un cliente, con su comprobante"
-        icon="tabler:receipt-2"
-        tone="success"
-        size="lg"
-        footer={
-          <FormActions
-            onCancel={() => setOpen(false)}
-            submitLabel="Guardar"
-            onSubmit={handleSubmit}
-            submitting={guardando}
-          />
-        }
-      >
-        <div className="flex flex-col gap-5">
-          <FormField label="Cliente" icon="tabler:user" required>
-            <ClienteSearchInput
-              value={clienteSel}
-              onChange={(c) => {
-                setClienteSel(c);
-                setSubtotal(c?.monto_mensual != null ? c.monto_mensual.toFixed(2) : '');
-                setDescuento('0');
-                setMesPagado(mesQueDebe(c));
-                setMesesPago('1');
-                cargarInstalacion(c);
-              }}
-              placeholder="Buscar por nombre, DNI o usuario…"
-            />
-          </FormField>
-
-          <FormGrid>
-            <FormSection title="Meses a pagar" icon="tabler:calendar-dollar">
-              <FormField
-                label="Mes que paga"
-                htmlFor="mesPago"
-                required
-                wide
-                hint="Desde este mes se arma el cobro."
-              >
-                <Input
-                  id="mesPago"
-                  type="month"
-                  value={mesPagado}
-                  onChange={(e) => setMesPagado(e.target.value)}
-                  required
-                />
-              </FormField>
-
-              <FormField
-                label={mesesNum === 1 ? 'Mes en el cobro' : `Meses en el cobro (${mesesNum})`}
-                icon="tabler:shopping-cart"
-                wide
-              >
-                <CarritoMeses
-                  mesInicio={mesPagado}
-                  meses={mesesNum}
-                  onChange={cambiarMeses}
-                  cuota={cuotaCliente}
-                />
-              </FormField>
-            </FormSection>
-
-            <FormSection title="Importe" icon="tabler:cash">
-              <FormField
-                label="Subtotal (S/)"
-                htmlFor="montoPago"
-                required
-                hint={
-                  mesesNum > 1
-                    ? `${mesesNum} × S/ ${cuotaCliente.toFixed(2)}`
-                    : clienteSel?.monto_mensual_detalle && clienteSel.monto_mensual_detalle.length > 1
-                      ? clienteSel.monto_mensual_detalle
-                          .map((d) => `${d.concepto}: S/ ${d.monto.toFixed(2)}`)
-                          .join('  +  ')
-                      : undefined
-                }
-              >
-                <Input
-                  id="montoPago"
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={subtotal}
-                  onChange={(e) => setSubtotal(e.target.value)}
-                  required
-                />
-              </FormField>
-
-              <FormField
-                label="Descuento (S/)"
-                htmlFor="descuentoPago"
-                hint="Déjalo en 0 si no le haces rebaja."
-              >
-                <Input
-                  id="descuentoPago"
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={descuento}
-                  onChange={(e) => setDescuento(e.target.value)}
-                />
-              </FormField>
-
-              {aplicaInstalacion && (
-                <FormField
-                  label="Costo de instalación (S/)"
-                  htmlFor="cargoInstalacion"
-                  wide
-                  hint="Primera instalación en esta zona. Se cobra una sola vez. Déjalo en 0 si a este cliente no le cobras instalación."
-                >
-                  <FieldIcon icon="tabler:tool">
-                    <Input
-                      id="cargoInstalacion"
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      value={cargoInstalacion}
-                      onChange={(e) => setCargoInstalacion(e.target.value)}
-                    />
-                  </FieldIcon>
-                </FormField>
-              )}
-
-              <div className="flex flex-col gap-1 rounded-xl border border-ld bg-card px-4 py-3 md:col-span-2">
-                {aplicaInstalacion && cargoInstalacionNum > 0 && (
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Mensualidad S/ {totalAPagar.toFixed(2)} · Instalación S/ {cargoInstalacionNum.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium">Total a cobrar</span>
-                  <span
-                    className={`text-xl font-bold tabular-nums ${totalACobrar > 0 ? 'text-success-text' : 'text-error-text'}`}
-                  >
-                    S/ {totalACobrar.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-            </FormSection>
-
-            <FormSection title="Forma de pago" icon="tabler:credit-card">
-              <FormField label="Fecha de pago" htmlFor="fechaPago" required>
-                <Input
-                  id="fechaPago"
-                  type="date"
-                  value={fechaPago}
-                  onChange={(e) => setFechaPago(e.target.value)}
-                  required
-                />
-              </FormField>
-              <FormField label="Método de pago">
-                <FieldIcon icon="tabler:credit-card">
-                  <Select value={metodoPago} onValueChange={setMetodoPago}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {METODOS_PAGO.map((m) => (
-                        <SelectItem key={m.value} value={m.value}>
-                          {m.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FieldIcon>
-              </FormField>
-              <FormField
-                label="Número de operación"
-                htmlFor="numeroOperacionPago"
-                wide
-                hint={
-                  metodoPago !== 'efectivo' && !numeroOperacion
-                    ? 'Recomendado para Yape/Plin/transferencia/depósito — evita registrar el mismo comprobante dos veces.'
-                    : undefined
-                }
-              >
-                <FieldIcon icon="tabler:hash">
-                  <Input
-                    id="numeroOperacionPago"
-                    value={numeroOperacion}
-                    onChange={(e) => setNumeroOperacion(e.target.value.toUpperCase())}
-                  />
-                </FieldIcon>
-              </FormField>
-              <FormField
-                label="Voucher del cliente"
-                htmlFor="comprobantePago"
-                wide
-                hint="Foto de Yape/Plin/depósito."
-              >
-                <Input
-                  id="comprobantePago"
-                  type="file"
-                  accept="image/*,.pdf"
-                  onChange={(e) => setComprobanteFile(e.target.files?.[0] ?? null)}
-                />
-              </FormField>
-            </FormSection>
-          </FormGrid>
-
-          {error && <FormCallout tone="error">{error}</FormCallout>}
-        </div>
-      </FormDialog>
-
+      {/* ── Diálogos ── */}
       <FormDialog
         open={!!comprobanteAbierto}
         onOpenChange={(o) => {
@@ -1069,6 +1270,55 @@ const Pagos = () => {
         </div>
       </FormDialog>
 
+      <FormDialog
+        open={!!mensajeCliente}
+        onOpenChange={(o) => !o && setMensajeCliente(null)}
+        title={`Mensaje a ${mensajeCliente?.nombre ?? ''}`}
+        subtitle="Texto libre por WhatsApp, a este cliente"
+        icon="tabler:message-2"
+        tone="success"
+        size="md"
+        footer={
+          <FormActions
+            onCancel={() => setMensajeCliente(null)}
+            submitLabel="Enviar por WhatsApp"
+            submitIcon="tabler:brand-whatsapp"
+            onSubmit={handleEnviarMensaje}
+            submitting={enviandoMensaje}
+            disabled={!mensajeTexto.trim()}
+          />
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <FormCallout>
+            Se enviará al número de este cliente
+            {mensajeCliente?.telefono ? ` (${mensajeCliente.telefono})` : ''}. Escribe el mensaje tal cual
+            quieres que lo reciba.
+          </FormCallout>
+          <FormField label="Mensaje" htmlFor="mensajeTexto" required wide>
+            <Textarea
+              id="mensajeTexto"
+              value={mensajeTexto}
+              onChange={(e) => setMensajeTexto(e.target.value.slice(0, 1000))}
+              rows={5}
+              placeholder="Hola, le escribimos de WISP para…"
+            />
+          </FormField>
+          <p className="text-right text-xs text-muted-foreground">{mensajeTexto.length}/1000</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => mensajeCliente && setMensajeTexto(textoRecordatorio(mensajeCliente))}
+            >
+              <Icon icon="tabler:template" height={14} className="mr-1.5" />
+              Usar recordatorio de pago
+            </Button>
+          </div>
+        </div>
+      </FormDialog>
+
       <ConfirmDialog
         open={!!quitandoCompromiso}
         onOpenChange={(v) => !v && setQuitandoCompromiso(null)}
@@ -1092,5 +1342,56 @@ const Pagos = () => {
     </div>
   );
 };
+
+/** Tarjeta de estadística del encabezado de Pagos. */
+function StatPago({
+  icono,
+  etiqueta,
+  valor,
+  tono,
+  chip,
+}: {
+  icono: string;
+  etiqueta: string;
+  valor: string | number;
+  tono: 'success' | 'primary' | 'error';
+  chip?: string;
+}) {
+  const colores: Record<string, string> = {
+    success: 'bg-lightsuccess text-success-text',
+    primary: 'bg-lightprimary text-primary-text',
+    error: 'bg-lighterror text-error-text',
+  };
+  const chipColor: Record<string, string> = {
+    success: 'bg-lightsuccess text-success-text',
+    primary: 'bg-lightwarning text-warning-text',
+    error: 'bg-lighterror text-error-text',
+  };
+  return (
+    <CardBox>
+      <div className="flex items-start justify-between gap-3">
+        <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${colores[tono]}`}>
+          <Icon icon={icono} height={22} />
+        </span>
+        {chip && <Badge className={`${chipColor[tono]} rounded-full`}>{chip}</Badge>}
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">{etiqueta}</p>
+      <p className="text-2xl font-bold tabular-nums">{valor}</p>
+    </CardBox>
+  );
+}
+
+/** Dato de la ficha rápida: icono + etiqueta + valor. */
+function DatoFicha({ icono, etiqueta, valor, mono }: { icono: string; etiqueta: string; valor: string; mono?: boolean }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <Icon icon={icono} height={18} className="mt-0.5 shrink-0 text-muted-foreground" />
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{etiqueta}</p>
+        <p className={`truncate text-sm font-medium ${mono ? 'font-mono' : ''}`}>{valor}</p>
+      </div>
+    </div>
+  );
+}
 
 export default Pagos;

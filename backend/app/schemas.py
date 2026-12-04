@@ -1141,6 +1141,12 @@ class MensajeMasivoCreate(BaseModel):
     mensaje: str
     plantilla_nombre: Optional[str] = None
 
+class MensajeClienteRequest(BaseModel):
+    """Texto libre que caja le escribe a UN cliente por WhatsApp (desde la
+    pantalla de Pagos). Acotado a un cliente del sistema, no a un número
+    cualquiera: por eso lo puede usar atención al cliente, no solo el admin."""
+    mensaje: str
+
 class MensajeMasivoOut(BaseModel):
     id: int
     mensaje: str

@@ -191,6 +191,9 @@ REGLAS: dict[tuple[str, str], Regla] = {
     ("GET", "/api/whatsapp/qr"): _WHATSAPP,
     ("GET", "/api/whatsapp/status"): _WHATSAPP,
     ("POST", "/api/whatsapp/aviso-cobro/{cliente_id}"): _PAGOS,
+    # Mensaje libre a un cliente desde la pantalla de Pagos: misma puerta que el
+    # aviso de cobro (modulo Pagos), para admin y atencion al cliente.
+    ("POST", "/api/whatsapp/mensaje/{cliente_id}"): _PAGOS,
 
     ("GET", "/api/materiales"): _MATERIALES,
     ("GET", "/api/materiales/movimientos"): _MATERIALES,

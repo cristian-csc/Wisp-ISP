@@ -73,6 +73,14 @@ export async function enviarAvisoCobro(clienteId: number): Promise<{ ok: boolean
   return data;
 }
 
+/** Texto libre a UN cliente por WhatsApp, desde la pantalla de Pagos. Va
+ *  acotado al cliente (y a su propio teléfono), por eso lo puede usar también
+ *  atención al cliente. El servidor manda exactamente lo que se escribió. */
+export async function enviarMensajeCliente(clienteId: number, mensaje: string): Promise<{ ok: boolean }> {
+  const { data } = await api.post(`/whatsapp/mensaje/${clienteId}`, { mensaje });
+  return data;
+}
+
 export async function cancelarMensajeMasivo(id: number): Promise<MensajeMasivo> {
   const { data } = await api.post(`/whatsapp/masivos/${id}/cancelar`);
   return data;

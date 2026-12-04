@@ -157,6 +157,38 @@ async def aviso_cobro(
         raise HTTPException(status_code=502, detail=f"No se pudo conectar con WhatsApp: {e}")
 
 
+@router.post("/mensaje/{cliente_id}")
+async def mensaje_personalizado(
+    cliente_id: int,
+    data: schemas.MensajeClienteRequest,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(
+        require_roles(models.RolUsuario.admin, models.RolUsuario.atencion_cliente)
+    ),
+):
+    """Texto libre a UN cliente por WhatsApp, desde la pantalla de Pagos. A
+    diferencia de /send (número cualquiera, solo admin), este va acotado a un
+    cliente del sistema y a su propio teléfono, por eso lo puede usar también
+    atención al cliente. No arma plantilla: manda exactamente lo que se escribió."""
+    cliente = db.query(models.Cliente).filter(models.Cliente.id == cliente_id).first()
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    phone = cliente.telefono_whatsapp or cliente.telefono
+    if not phone:
+        raise HTTPException(status_code=400, detail="El cliente no tiene número de WhatsApp")
+    mensaje = (data.mensaje or "").strip()
+    if not mensaje:
+        raise HTTPException(status_code=400, detail="El mensaje no puede estar vacío")
+    if len(mensaje) > 1000:
+        raise HTTPException(status_code=400, detail="El mensaje es demasiado largo (máx. 1000 caracteres)")
+    try:
+        resultado = await wa_request("POST", "/send", {"phone": phone, "message": mensaje})
+        return {"ok": True, "resultado": resultado}
+    except Exception as e:
+        logger.warning("No se pudo enviar mensaje personalizado a cliente %d: %s", cliente_id, e)
+        raise HTTPException(status_code=502, detail=f"No se pudo conectar con WhatsApp: {e}")
+
+
 @router.post("/aviso-corte/{cliente_id}")
 async def aviso_corte(
     cliente_id: int,
