@@ -222,8 +222,11 @@ const Pagos = () => {
   const navigate = useNavigate();
 
   const cobroRef = useRef<HTMLDivElement | null>(null);
-  const buscadorRef = useRef<HTMLDivElement | null>(null);
-  const historialRef = useRef<HTMLDivElement | null>(null);
+
+  // Ventanas flotantes: clientes por cobrar e historial completo.
+  const [cobrarModalOpen, setCobrarModalOpen] = useState(false);
+  const [historialModalOpen, setHistorialModalOpen] = useState(false);
+  const [modalSearch, setModalSearch] = useState('');
 
   const [pagos, setPagos] = useState<Pago[]>([]);
   const [page, setPage] = useState(1);
@@ -535,6 +538,13 @@ const Pagos = () => {
   const controlFiltrados = controlFiltro === 'todos'
     ? controlClientes
     : controlClientes.filter((c) => c.categoria === controlFiltro);
+  // Para la ventana "Clientes por cobrar": lo anterior + el buscador por
+  // nombre/DNI del propio modal.
+  const clientesPorCobrar = controlFiltrados.filter((c) => {
+    const q = modalSearch.trim().toLowerCase();
+    if (!q) return true;
+    return c.nombre.toLowerCase().includes(q) || (c.dni ?? '').toLowerCase().includes(q);
+  });
 
   const diasVenc = diasHastaVenc(clienteSel?.fecha_vencimiento ?? null);
 
@@ -558,11 +568,12 @@ const Pagos = () => {
               })
             }
           />
-          <Button
-            onClick={() => buscadorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-          >
-            <Icon icon="tabler:receipt-2" height={16} className="mr-1.5" />
-            Registrar pago
+          <Button onClick={() => { setModalSearch(''); setCobrarModalOpen(true); }}>
+            <Icon icon="tabler:users" height={16} className="mr-1.5" />
+            Clientes por cobrar
+            {controlClientes.length > 0 && (
+              <Badge className="ml-2 rounded-full bg-white/20 text-white">{controlClientes.length}</Badge>
+            )}
           </Button>
         </div>
       </div>
@@ -592,7 +603,7 @@ const Pagos = () => {
       </div>
 
       {/* ── Buscador principal ── */}
-      <div ref={buscadorRef}>
+      <div>
         <ClienteSearchInput
           value={clienteSel}
           onChange={(c) => seleccionarCliente(c, true)}
@@ -681,6 +692,18 @@ const Pagos = () => {
                   <Icon icon="tabler:calendar-check" height={15} className="mr-1.5" />
                   Generar compromiso
                 </Button>
+                {(clienteSel.estado === 'suspendido' || clienteSel.estado === 'pausado') && (
+                  <Button size="sm" variant="outlinesuccess" onClick={() => handleReactivar(clienteSel)}>
+                    <Icon icon="tabler:player-play" height={15} className="mr-1.5" />
+                    Reactivar
+                  </Button>
+                )}
+                {clienteSel.compromiso_pago_hasta && (
+                  <Button size="sm" variant="lighterror" onClick={() => setQuitandoCompromiso(clienteSel)}>
+                    <Icon icon="tabler:eraser" height={15} className="mr-1.5" />
+                    Quitar compromiso
+                  </Button>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/clientes/${clienteSel.id}`)}>
                   <Icon icon="tabler:external-link" height={15} className="mr-1.5" />
                   Ver ficha completa
@@ -858,123 +881,10 @@ const Pagos = () => {
         </CardBox>
       )}
 
-      {/* ── Tres columnas inferiores ── */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        {/* Requieren atención hoy */}
-        <CardBox className="xl:col-span-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="flex items-center gap-2 text-base font-semibold">
-              <Icon icon="tabler:alert-triangle" height={18} className="text-warning-text" />
-              Clientes que requieren atención hoy
-              <Badge className="bg-muted text-foreground rounded-full">{controlClientes.length}</Badge>
-            </h3>
-            {controlClientes.length > 0 && (
-              <Select value={controlFiltro} onValueChange={(v) => setControlFiltro(v as typeof controlFiltro)}>
-                <SelectTrigger className="w-60">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(CATEGORIA_FILTRO_LABEL) as Array<'todos' | CategoriaControl>).map((k) => (
-                    <SelectItem key={k} value={k}>
-                      {CATEGORIA_FILTRO_LABEL[k]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Zona</TableHead>
-                  <TableHead>Plan</TableHead>
-                  <TableHead>Situación</TableHead>
-                  <TableHead className="text-end">Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {controlFiltrados.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
-                      {controlClientes.length === 0 ? 'Nadie requiere atención hoy. 🎉' : 'Nadie en esta categoría.'}
-                    </TableCell>
-                  </TableRow>
-                )}
-                {controlFiltrados.map((c) => (
-                  <TableRow key={`${c.categoria}-${c.id}`}>
-                    <TableCell>
-                      <button
-                        type="button"
-                        className="text-start text-sm font-medium text-error hover:underline"
-                        onClick={() => seleccionarCliente(c, true)}
-                      >
-                        {c.nombre}
-                      </button>
-                    </TableCell>
-                    <TableCell className="text-sm">{c.zona?.nombre ?? '—'}</TableCell>
-                    <TableCell className="text-sm">{c.plan?.nombre ?? '—'}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-1">
-                        <Badge className={`${SITUACION_LABEL[c.categoria].clase} rounded-md`}>
-                          {c.categoria === 'atrasado'
-                            ? labelAtraso(c.dias_atraso ?? 0)
-                            : c.categoria === 'cortado'
-                              ? `Cortado ${tiempoDesde(c.cortado_en ?? null)}`
-                              : c.categoria === 'pausado'
-                                ? `Pausado hasta ${c.pausa_hasta ?? '—'}`
-                                : SITUACION_LABEL[c.categoria].texto}
-                        </Badge>
-                        {c.categoria === 'con_compromiso' && c.compromiso_pago_hasta && (
-                          <span className="text-[11px] text-muted-foreground">
-                            Compromiso hasta {c.compromiso_pago_hasta}
-                            {c.dias_restantes != null && (
-                              <> ({c.dias_restantes === 0 ? 'vence hoy' : c.dias_restantes === 1 ? 'queda 1 día' : `quedan ${c.dias_restantes} días`})</>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-end">
-                      <div className="flex flex-wrap justify-end gap-1.5">
-                        {c.categoria === 'pausado' ? (
-                          <Button size="sm" variant="outlinesuccess" onClick={() => handleReactivar(c)}>
-                            <Icon icon="tabler:player-play" height={14} className="mr-1" />
-                            Reactivar
-                          </Button>
-                        ) : (
-                          <Button size="sm" onClick={() => seleccionarCliente(c, true)}>
-                            <Icon icon="tabler:receipt-2" height={14} className="mr-1" />
-                            Cobrar
-                          </Button>
-                        )}
-                        <Button size="sm" variant="outlinesuccess" disabled={enviandoAviso} onClick={() => handleEnviarAviso(c)}>
-                          <Icon icon="tabler:brand-whatsapp" height={14} className="mr-1" />
-                          WhatsApp
-                        </Button>
-                        {c.categoria === 'con_compromiso' ? (
-                          <Button size="sm" variant="lighterror" onClick={() => setQuitandoCompromiso(c)} title="Quitar el compromiso">
-                            <Icon icon="tabler:eraser" height={14} className="mr-1" />
-                            Quitar
-                          </Button>
-                        ) : c.categoria !== 'pausado' ? (
-                          <Button size="sm" variant="outline" onClick={() => abrirCompromiso(c)}>
-                            <Icon icon="tabler:calendar-check" height={14} className="mr-1" />
-                            Compromiso
-                          </Button>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </CardBox>
-
-        {/* Columna derecha: últimos cobros + recordatorio WhatsApp */}
-        <div className="flex flex-col gap-6">
+      {/* ── Últimos cobros + recordatorio WhatsApp ──
+          La lista de "requieren atención" vive en la ventana "Clientes por
+          cobrar"; el historial completo, en "Ver todos". */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <CardBox>
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-base font-semibold">
@@ -984,7 +894,7 @@ const Pagos = () => {
               <button
                 type="button"
                 className="text-xs font-medium text-primary hover:underline"
-                onClick={() => historialRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => setHistorialModalOpen(true)}
               >
                 Ver todos →
               </button>
@@ -1039,14 +949,19 @@ const Pagos = () => {
               </p>
             )}
           </CardBox>
-        </div>
       </div>
 
-      {/* ── Historial completo (con filtros) ── */}
-      <div ref={historialRef}>
-      <CardBox>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base font-semibold">Historial de pagos</h3>
+      {/* ── Historial completo: ventana flotante "Ver todos" ── */}
+      <FormDialog
+        open={historialModalOpen}
+        onOpenChange={setHistorialModalOpen}
+        title="Historial de pagos"
+        subtitle="Todos los cobros, con filtros, comprobantes y recibos"
+        icon="tabler:receipt-2"
+        tone="brand"
+        size="xl"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
           <div className="flex flex-wrap gap-3">
             <Select value={mesSel} onValueChange={setMesSel}>
               <SelectTrigger className="w-40">
@@ -1200,8 +1115,102 @@ const Pagos = () => {
             </div>
           </div>
         )}
-      </CardBox>
-      </div>
+      </FormDialog>
+
+      {/* ── Ventana "Clientes por cobrar" ── */}
+      <FormDialog
+        open={cobrarModalOpen}
+        onOpenChange={setCobrarModalOpen}
+        title="Clientes que requieren atención"
+        subtitle="Elige a quién cobrar — toca un cliente para cargarlo"
+        icon="tabler:users"
+        tone="warning"
+        size="lg"
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Icon
+                icon="tabler:search"
+                height={16}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                className="pl-9"
+                value={modalSearch}
+                onChange={(e) => setModalSearch(e.target.value)}
+                placeholder="Buscar por nombre o DNI…"
+                autoFocus
+              />
+            </div>
+            <Select value={controlFiltro} onValueChange={(v) => setControlFiltro(v as typeof controlFiltro)}>
+              <SelectTrigger className="w-56 shrink-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(CATEGORIA_FILTRO_LABEL) as Array<'todos' | CategoriaControl>).map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {CATEGORIA_FILTRO_LABEL[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-ld">
+            {clientesPorCobrar.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {controlClientes.length === 0
+                  ? 'Nadie requiere atención hoy. 🎉'
+                  : 'Ningún cliente coincide con la búsqueda.'}
+              </p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {clientesPorCobrar.map((c) => (
+                  <li key={`${c.categoria}-${c.id}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        seleccionarCliente(c, true);
+                        setCobrarModalOpen(false);
+                      }}
+                      className="transition-ui flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-lightprimary"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{c.nombre}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          DNI {c.dni ?? '—'} · {c.zona?.nombre ?? '—'} · {c.plan?.nombre ?? '—'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <Badge className={`${SITUACION_LABEL[c.categoria].clase} rounded-md`}>
+                          {c.categoria === 'atrasado'
+                            ? labelAtraso(c.dias_atraso ?? 0)
+                            : c.categoria === 'cortado'
+                              ? `Cortado ${tiempoDesde(c.cortado_en ?? null)}`
+                              : c.categoria === 'pausado'
+                                ? `Pausado hasta ${c.pausa_hasta ?? '—'}`
+                                : SITUACION_LABEL[c.categoria].texto}
+                        </Badge>
+                        {c.fecha_vencimiento && (
+                          <span className="text-[11px] text-muted-foreground">
+                            Vence {fechaCorta(c.fecha_vencimiento)}
+                          </span>
+                        )}
+                      </div>
+                      <Icon icon="tabler:chevron-right" height={18} className="shrink-0 text-muted-foreground" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {clientesPorCobrar.length} de {controlClientes.length} cliente(s). Toca uno para cargarlo
+            en la ficha y el cobro rápido.
+          </p>
+        </div>
+      </FormDialog>
 
       {/* ── Diálogos ── */}
       <FormDialog
