@@ -18,7 +18,7 @@ from .. import models, schemas
 from .auth import get_current_user, require_roles
 from ..config import settings
 from ..lineas import etiqueta as etiqueta_linea
-from ..facturacion import dia_de_pago
+from ..facturacion import dia_de_pago, con_dia, primer_vencimiento
 from ..billing import monto_mensual, detalle_monto
 from ..recibos import DatosRecibo, LineaRecibo, etiqueta_mes, generar_recibo_pdf
 from ..mensajeria import enviar_archivo, enviar_texto, oculta
@@ -1368,6 +1368,35 @@ def get_pago(
     return salida
 
 
+def _recalcular_vencimiento(db: Session, cliente: models.Cliente) -> None:
+    """La fecha de vencimiento que le corresponde al cliente según los pagos que
+    le QUEDAN: el mes siguiente al último mes pagado (en su día de pago), o el
+    primer vencimiento si ya no le queda ninguno. Se usa al borrar un pago, para
+    no dejar una fecha corrida por un cobro que ya no existe.
+
+    Usa la misma regla que el avance al cobrar (día de pago derivado de la
+    activación), así que borrar y volver a registrar deja la misma fecha."""
+    base = cliente.fecha_ultima_activacion or cliente.fecha_instalacion
+    if base is None:
+        return  # sin fecha base no hay de dónde calcular; no se toca
+    meses = [
+        fila[0]
+        for fila in db.query(models.Pago.mes_pagado).filter(
+            models.Pago.cliente_id == cliente.id,
+            models.Pago.estado == models.EstadoPago.pagado,
+        ).all()
+    ]
+    dia_ciclo = dia_de_pago(base)
+    if meses:
+        # "2026-12" ordena bien como texto: el máximo es el último mes pagado.
+        anio_p, mes_p = map(int, max(meses).split("-"))
+        next_mes = mes_p % 12 + 1
+        next_anio = anio_p + (1 if mes_p == 12 else 0)
+        cliente.fecha_vencimiento = con_dia(next_anio, next_mes, dia_ciclo)
+    else:
+        cliente.fecha_vencimiento = primer_vencimiento(base)
+
+
 @router.delete("/{pago_id}")
 def delete_pago(
     pago_id: int,
@@ -1377,6 +1406,34 @@ def delete_pago(
     pago = db.query(models.Pago).filter(models.Pago.id == pago_id).first()
     if not pago:
         raise HTTPException(status_code=404, detail="Pago no encontrado")
+
+    cliente = db.query(models.Cliente).filter(models.Cliente.id == pago.cliente_id).first()
+    # Un corte temporal no movió el vencimiento, así que borrarlo no lo recalcula.
+    era_pagado = pago.estado == models.EstadoPago.pagado
+    mes_borrado = pago.mes_pagado
+
     db.delete(pago)
+    db.flush()  # el recálculo de abajo NO debe contar el pago recién borrado
+
+    if cliente is not None and era_pagado:
+        antes = cliente.fecha_vencimiento
+        _recalcular_vencimiento(db, cliente)
+        if cliente.fecha_vencimiento != antes:
+            db.add(models.Historial(
+                cliente_id=cliente.id,
+                tipo=models.TipoHistorial.nota,
+                descripcion=(
+                    f"Pago del mes {mes_borrado} eliminado por {current_user.nombre}. "
+                    f"Vencimiento recalculado: "
+                    f"{antes.strftime('%d/%m/%Y') if antes else 'vacío'} → "
+                    f"{cliente.fecha_vencimiento.strftime('%d/%m/%Y') if cliente.fecha_vencimiento else 'vacío'}."
+                ),
+                usuario_id=current_user.id,
+            ))
+
     db.commit()
-    return {"ok": True}
+    return {
+        "ok": True,
+        "vencimiento": cliente.fecha_vencimiento.isoformat()
+        if cliente and cliente.fecha_vencimiento else None,
+    }

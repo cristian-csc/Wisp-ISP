@@ -328,7 +328,7 @@ const ClienteDetail = () => {
       await reload();
       await reloadCalendario(anioCalendario);
       toast.success('Pago eliminado', {
-        description: 'Si el vencimiento quedó corrido por este pago, corrígelo en «Editar».',
+        description: 'El vencimiento se recalculó automáticamente según los pagos que quedan.',
       });
     } catch (err: any) {
       toast.error(err?.response?.data?.detail ?? 'No se pudo eliminar el pago');
@@ -2106,8 +2106,8 @@ const ClienteDetail = () => {
         description={
           borrandoPago
             ? `¿Eliminar el pago de ${soles(borrandoPago.monto)} del mes ${borrandoPago.mes_pagado}? `
-              + 'Esto no se puede deshacer. Si este pago corrió la fecha de vencimiento del cliente, '
-              + 'corrígela después en «Editar».'
+              + 'Esto no se puede deshacer. La fecha de vencimiento se recalcula sola según los '
+              + 'pagos que queden.'
             : undefined
         }
         onConfirm={handleBorrarPago}
