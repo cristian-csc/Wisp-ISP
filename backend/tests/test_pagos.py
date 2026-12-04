@@ -275,6 +275,53 @@ class TestPagoNormal:
             "La fecha_vencimiento no debe retroceder por pago de mes atrasado"
         )
 
+    def test_borrar_pago_recalcula_vencimiento(self, client, datos):
+        """Borrar un pago deja la fecha de vencimiento como si ese cobro nunca
+        se hubiera registrado: un mes futuro mal tecleado la corría un año, y
+        borrarlo la devuelve al mes siguiente al último pago que queda."""
+        zona, plan, db = datos
+        cliente = crear_cliente(
+            db, zona, plan,
+            estado="activo",
+            fecha_instalacion=date(2026, 1, 15),
+            fecha_vencimiento=date(2026, 7, 15),
+        )
+        # Pago correcto (julio) y pago mal tecleado (julio del año siguiente).
+        assert client.post("/pagos", json=_payload_pago(cliente.id, "2026-07")).status_code == 201
+        resp_malo = client.post("/pagos", json=_payload_pago(cliente.id, "2027-07"))
+        assert resp_malo.status_code == 201
+        pago_malo_id = resp_malo.json()["id"]
+
+        db.refresh(cliente)
+        assert cliente.fecha_vencimiento == date(2027, 8, 15), "el pago malo corre el vencimiento"
+
+        # Borrar el pago mal tecleado → el vencimiento vuelve a cuadrar.
+        resp_del = client.delete(f"/pagos/{pago_malo_id}")
+        assert resp_del.status_code == 200, resp_del.text
+
+        db.refresh(cliente)
+        assert cliente.fecha_vencimiento == date(2026, 8, 15), (
+            "tras borrar el pago malo, el vencimiento vuelve al mes siguiente al último pago real"
+        )
+
+    def test_borrar_el_unico_pago_vuelve_al_primer_vencimiento(self, client, datos):
+        """Si no queda ningún pago, el vencimiento vuelve a su primer
+        vencimiento según la activación."""
+        zona, plan, db = datos
+        cliente = crear_cliente(
+            db, zona, plan,
+            estado="activo",
+            fecha_instalacion=date(2026, 1, 15),
+            fecha_vencimiento=date(2026, 7, 15),
+        )
+        resp = client.post("/pagos", json=_payload_pago(cliente.id, "2026-07"))
+        pago_id = resp.json()["id"]
+
+        assert client.delete(f"/pagos/{pago_id}").status_code == 200
+        db.refresh(cliente)
+        # Instalado el 15 (<=25): su primer mes se cobra el mismo día → 2026-01-15.
+        assert cliente.fecha_vencimiento == date(2026, 1, 15)
+
     def test_pago_registra_historial(self, client, datos):
         """Cada pago debe quedar en el historial del cliente."""
         zona, plan, db = datos
