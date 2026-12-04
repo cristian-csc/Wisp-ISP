@@ -184,9 +184,10 @@ REGLAS: dict[tuple[str, str], Regla] = {
     ("GET", "/api/planes/verificacion"): _PLANES,
     ("GET", "/api/planes/perfiles-de-zona/{zona_id}"): _PLANES,
 
-    # Vincular el WhatsApp de la empresa, y ver si esta vinculado. El modulo
-    # esta en SOLO_ADMINISTRADOR, asi que una cuenta que no sea de
-    # administrador no puede ni recibirlo (ver modulo_disponible()).
+    # Vincular el WhatsApp de la empresa, y ver si esta vinculado. Hace falta el
+    # modulo panel.whatsapp (capa 2) y, en el router, un rol permitido (capa 1):
+    # admin o atencion al cliente. El envio masivo y el /send libre siguen
+    # siendo solo de administrador, en el propio router.
     ("GET", "/api/whatsapp/qr"): _WHATSAPP,
     ("GET", "/api/whatsapp/status"): _WHATSAPP,
     ("POST", "/api/whatsapp/aviso-cobro/{cliente_id}"): _PAGOS,
@@ -329,7 +330,12 @@ def permite_lectura(es_superadmin: bool, modulos: set, metodo: str, ruta: str) -
 
 # ── Qué módulos puede recibir cada tipo de cuenta ────────────────────────────
 
-SOLO_ADMINISTRADOR = _m("panel.usuarios", "panel.whatsapp", "panel.roles", "panel.modulos_padre")
+# panel.whatsapp YA NO está aquí: se puede delegar a atención al cliente para
+# que pueda ver el estado y re-vincular el WhatsApp (el QR) cuando se cae y no
+# hay un administrador cerca. El envío masivo sigue siendo solo del admin (sus
+# endpoints lo exigen con require_roles), así que delegar el módulo no entrega
+# el poder de escribirle a toda la cartera.
+SOLO_ADMINISTRADOR = _m("panel.usuarios", "panel.roles", "panel.modulos_padre")
 DELEGABLES = _m(
     "panel.dashboard", "panel.gastos", "panel.planes", "panel.cajas_nap",
     "panel.jornadas", "panel.reporte_caja", "panel.clientes_pendientes",

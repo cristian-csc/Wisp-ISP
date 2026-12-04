@@ -37,6 +37,7 @@ import {
   type MensajeMasivo,
 } from 'src/lib/whatsapp';
 import { listZonas, type Zona } from 'src/lib/zonas';
+import { getMe } from 'src/lib/api';
 
 const ESTADOS_DISPONIBLES: { value: string; label: string }[] = [
   { value: 'activo', label: 'Activos' },
@@ -184,6 +185,9 @@ const ConfiguracionWhatsapp = () => {
   const [confirmando, setConfirmando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // La mensajería masiva es solo del administrador. Atención al cliente entra a
+  // esta pantalla únicamente para ver/vincular el WhatsApp (QR y estado).
+  const [esAdmin, setEsAdmin] = useState(false);
 
   const [campanias, setCampanias] = useState<MensajeMasivo[]>([]);
   const [campaniaActiva, setCampaniaActiva] = useState<MensajeMasivo | null>(null);
@@ -224,7 +228,6 @@ const ConfiguracionWhatsapp = () => {
   useEffect(() => {
     poll();
     listZonas().then(setZonas);
-    reloadCampanias();
     intervalRef.current = setInterval(poll, 4000);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
@@ -233,6 +236,18 @@ const ConfiguracionWhatsapp = () => {
   }, []);
 
   useEffect(() => {
+    getMe().then((u) => setEsAdmin(u.rol === 'admin')).catch(() => setEsAdmin(false));
+  }, []);
+
+  // El historial de masivos es un endpoint de administrador: solo se pide cuando
+  // corresponde, para no disparar un 403 en la pantalla de atención al cliente.
+  useEffect(() => {
+    if (esAdmin) reloadCampanias();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esAdmin]);
+
+  useEffect(() => {
+    if (!esAdmin) return;
     setContando(true);
     const t = setTimeout(() => {
       contarDestinatariosMasivo({ zonaIds: zonaIdsSel, estados: estadosSel })
@@ -241,7 +256,7 @@ const ConfiguracionWhatsapp = () => {
         .finally(() => setContando(false));
     }, 300);
     return () => clearTimeout(t);
-  }, [zonaIdsSel, estadosSel]);
+  }, [zonaIdsSel, estadosSel, esAdmin]);
 
   function toggleZona(id: number) {
     setZonaIdsSel((prev) => (prev.includes(id) ? prev.filter((z) => z !== id) : [...prev, id]));
@@ -354,6 +369,10 @@ const ConfiguracionWhatsapp = () => {
         <InstruccionesVinculacion />
       </div>
 
+      {/* Todo lo de abajo (envío masivo) es solo del administrador. Atención al
+          cliente ve únicamente la vinculación (QR/estado) de arriba. */}
+      {esAdmin && (
+        <>
       {/* Recordatorio de pago a morosos */}
       <CardBox className="overflow-hidden border-l-4 border-l-warning !p-0">
         <div className="flex flex-wrap items-center justify-between gap-4 p-5">
@@ -636,6 +655,8 @@ const ConfiguracionWhatsapp = () => {
           </div>
         )}
       </SectionCard>
+        </>
+      )}
 
       {/* Confirmar envío */}
       <FormDialog

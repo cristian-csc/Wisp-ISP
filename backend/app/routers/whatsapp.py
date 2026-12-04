@@ -69,18 +69,17 @@ async def wa_request(method: str, path: str, json: dict = None):
 # Los dos endpoints de abajo son la vinculacion del WhatsApp de la empresa, no
 # una consulta cualquiera: /qr entrega el codigo que, escaneado con un
 # telefono, deja a quien lo escanee escribiendo como la empresa y leyendo lo
-# que contestan los clientes. Hasta el 2026-11-26 pedian solo una sesion
-# valida, asi que todo tecnico y toda vendedora podian quedarse con el canal
-# (hallazgo A-1). Ahora hacen falta las dos capas: cuenta de administrador
-# aqui, y el modulo panel.whatsapp en app/acceso.py.
-#
-# /status va igual de cerrado a proposito: dice si la empresa tiene WhatsApp
-# vinculado y con que numero, y su unico consumidor es la pagina de
-# configuracion de WhatsApp, que ya es solo de administrador.
+# que contestan los clientes. Por eso hacen falta las dos capas: un rol
+# permitido aqui (admin o atencion al cliente, personal de oficina de
+# confianza, para re-vincular cuando se cae el WhatsApp) y el modulo
+# panel.whatsapp en app/acceso.py. El envio masivo y el /send libre NO se
+# delegan: siguen pidiendo administrador mas abajo.
 
 @router.get("/status")
 async def get_status(
-    current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
+    current_user: models.Usuario = Depends(
+        require_roles(models.RolUsuario.admin, models.RolUsuario.atencion_cliente)
+    ),
 ):
     try:
         data = await wa_request("GET", "/status")
@@ -91,7 +90,9 @@ async def get_status(
 
 @router.get("/qr")
 async def get_qr(
-    current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
+    current_user: models.Usuario = Depends(
+        require_roles(models.RolUsuario.admin, models.RolUsuario.atencion_cliente)
+    ),
 ):
     try:
         data = await wa_request("GET", "/qr")
