@@ -338,7 +338,12 @@ def _alcance_clientes(
         return query.filter(
             models.Cliente.zona_id.in_(zonas_asignadas(db, current_user) or [-1])
         )
-    if current_user.rol in (models.RolUsuario.vendedor_campo, models.RolUsuario.atencion_cliente):
+    # El vendedor de campo solo ve lo que él registró: son sus propios leads.
+    # Atención al cliente es personal de oficina/caja: cobra y atiende a TODA la
+    # cartera, así que ve todos los clientes, igual que el administrador. (Antes
+    # estaba en el mismo filtro que la vendedora y solo veía sus propios
+    # registros, por eso no le aparecían todos.)
+    if current_user.rol == models.RolUsuario.vendedor_campo:
         return query.filter(models.Cliente.vendedor_id == current_user.id)
     return query
 
@@ -1666,7 +1671,9 @@ def get_cliente(
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente no encontrado")
     _check_zona_access(db, current_user, cliente.zona_id)
-    if current_user.rol in (models.RolUsuario.vendedor_campo, models.RolUsuario.atencion_cliente):
+    # El vendedor de campo solo abre las fichas que él registró. Atención al
+    # cliente (oficina/caja) atiende a toda la cartera, así que abre cualquiera.
+    if current_user.rol == models.RolUsuario.vendedor_campo:
         if cliente.vendedor_id != current_user.id:
             raise HTTPException(status_code=403, detail="No tiene acceso a este cliente")
     out = schemas.ClienteOut.model_validate(cliente).model_dump(mode="json")
