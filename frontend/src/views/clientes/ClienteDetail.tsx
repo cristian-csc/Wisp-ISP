@@ -58,6 +58,7 @@ import StatusBadge from 'src/components/shared/StatusBadge';
 import {
   listPagos,
   createPago,
+  deletePago,
   getComprobanteBlobUrl,
   descargarReportePagos,
   type Pago,
@@ -69,7 +70,7 @@ import { listZonas, type Zona } from 'src/lib/zonas';
 import { listPlanes, type Plan as PlanOpcion } from 'src/lib/planes';
 import ReciboDialog from 'src/components/apps/pagos/ReciboDialog';
 import CarritoMeses from 'src/components/apps/pagos/CarritoMeses';
-import { puedeVerUrl, ROL_LABEL } from 'src/lib/permisos';
+import { puedeVerUrl, puedeAccion, ROL_LABEL } from 'src/lib/permisos';
 import { useRefrescoAlVolver } from 'src/lib/useRefrescoAlVolver';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -207,6 +208,9 @@ const ClienteDetail = () => {
   const [comprobanteAbierto, setComprobanteAbierto] = useState<{ pago: Pago; url: string } | null>(null);
   const [cargandoComprobanteId, setCargandoComprobanteId] = useState<number | null>(null);
   const [reciboAbierto, setReciboAbierto] = useState<number | null>(null);
+  // Borrar un pago mal registrado desde la ficha. Solo administración (el
+  // backend se lo niega a los demás); corrige un recibo equivocado.
+  const [borrandoPago, setBorrandoPago] = useState<Pago | null>(null);
   const [editarOpen, setEditarOpen] = useState(false);
   const [zonas, setZonas] = useState<Zona[]>([]);
   const [planes, setPlanes] = useState<PlanOpcion[]>([]);
@@ -311,6 +315,25 @@ const ClienteDetail = () => {
   if (!cliente) return <CardBox>Cargando…</CardBox>;
 
   const puedeAprobar = puedeVerUrl('/clientes/pendientes', currentUser?.rol);
+  /** Borrar un pago es solo de administración (igual que en el módulo Pagos):
+   *  atención al cliente cobra, pero no corrige el histórico. */
+  const puedeBorrarPago = puedeAccion('pagos.borrar', currentUser?.rol);
+
+  async function handleBorrarPago() {
+    if (!borrandoPago) return;
+    const p = borrandoPago;
+    setBorrandoPago(null);
+    try {
+      await deletePago(p.id);
+      await reload();
+      await reloadCalendario(anioCalendario);
+      toast.success('Pago eliminado', {
+        description: 'Si el vencimiento quedó corrido por este pago, corrígelo en «Editar».',
+      });
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail ?? 'No se pudo eliminar el pago');
+    }
+  }
 
   // La IP fija se elige al aprobar, en su propia ventana: es lo que hace
   // que el corte por morosidad acierte.
@@ -1082,14 +1105,27 @@ const ClienteDetail = () => {
                             )}
                           </TableCell>
                           <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label="Ver recibo"
-                              onClick={() => setReciboAbierto(p.id)}
-                            >
-                              <Icon icon="tabler:printer" height={18} />
-                            </Button>
+                            <div className="flex items-center justify-end">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Ver recibo"
+                                onClick={() => setReciboAbierto(p.id)}
+                              >
+                                <Icon icon="tabler:printer" height={18} />
+                              </Button>
+                              {puedeBorrarPago && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Eliminar pago"
+                                  title="Eliminar pago (solo administrador)"
+                                  onClick={() => setBorrandoPago(p)}
+                                >
+                                  <Icon icon="tabler:trash" height={18} className="text-error" />
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -2062,6 +2098,20 @@ const ClienteDetail = () => {
       </FormDialog>
 
       <ReciboDialog pagoId={reciboAbierto} onOpenChange={(o) => !o && setReciboAbierto(null)} />
+
+      <ConfirmDialog
+        open={!!borrandoPago}
+        onOpenChange={(v) => !v && setBorrandoPago(null)}
+        title="Eliminar pago"
+        description={
+          borrandoPago
+            ? `¿Eliminar el pago de ${soles(borrandoPago.monto)} del mes ${borrandoPago.mes_pagado}? `
+              + 'Esto no se puede deshacer. Si este pago corrió la fecha de vencimiento del cliente, '
+              + 'corrígela después en «Editar».'
+            : undefined
+        }
+        onConfirm={handleBorrarPago}
+      />
     </div>
   );
 };
