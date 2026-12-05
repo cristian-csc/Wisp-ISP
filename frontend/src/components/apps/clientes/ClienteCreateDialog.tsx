@@ -38,6 +38,7 @@ import {
 import { etiquetaLinea, usuarioDeLinea } from 'src/lib/lineas';
 import StatusBadge from 'src/components/shared/StatusBadge';
 import { listCajasNap, type CajaNap } from 'src/lib/cajasnap';
+import { listMufas, type Mufa } from 'src/lib/mufas';
 import CampoCoordenadas from 'src/components/shared/mapa/CampoCoordenadas';
 import SelectorUbicacion from 'src/components/shared/mapa/SelectorUbicacion';
 import { masCercano, metrosEnTexto, type Coordenadas } from 'src/lib/coordenadas';
@@ -82,6 +83,9 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
   const [mapaAbierto, setMapaAbierto] = useState(false);
   /** Las cajas NAP de la zona elegida, para decir cuál queda más cerca. */
   const [cajasZona, setCajasZona] = useState<CajaNap[]>([]);
+  /** Las mufas y corridas de la zona: la infraestructura dibujada, para
+   *  mostrarle al cliente por dónde llega la cobertura. */
+  const [mufasZona, setMufasZona] = useState<Mufa[]>([]);
   const [zonaId, setZonaId] = useState<string>('');
   const [planId, setPlanId] = useState<string>('');
   const [cantidadTv, setCantidadTv] = useState('0');
@@ -300,6 +304,7 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
   useEffect(() => {
     if (!zonaId) {
       setCajasZona([]);
+      setMufasZona([]);
       return;
     }
     let vigente = true;
@@ -309,6 +314,13 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
       })
       .catch(() => {
         if (vigente) setCajasZona([]);
+      });
+    listMufas(Number(zonaId))
+      .then((m) => {
+        if (vigente) setMufasZona(m);
+      })
+      .catch(() => {
+        if (vigente) setMufasZona([]);
       });
     return () => {
       vigente = false;
@@ -322,6 +334,15 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
    *  drop da vueltas por los postes, así que dice qué caja es la candidata,
    *  no cuánto cable hace falta. */
   const zonaSeleccionada = zonas.find((z) => String(z.id) === zonaId) ?? null;
+  /** Dónde abrir el mapa cuando aún no se marcó la casa: el punto de
+   *  referencia de la zona (plaza) o, si no, el servidor. */
+  const centroZona: Coordenadas | null = zonaSeleccionada
+    ? zonaSeleccionada.centro_lat != null && zonaSeleccionada.centro_lng != null
+      ? { lat: zonaSeleccionada.centro_lat, lng: zonaSeleccionada.centro_lng }
+      : zonaSeleccionada.lat != null && zonaSeleccionada.lng != null
+      ? { lat: zonaSeleccionada.lat, lng: zonaSeleccionada.lng }
+      : null
+    : null;
   const cercana = coords ? masCercano(coords, cajasZona) : null;
   const libresCercana = cercana
     ? cercana.punto.bornes.filter((b) => b.estado === 'libre').length
@@ -717,8 +738,8 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
         title="¿Dónde está la casa?"
         subtitle={
           zonaSeleccionada
-            ? `Zona ${zonaSeleccionada.nombre} — las cajas NAP y su alcance salen en el mapa`
-            : 'Elige la zona antes, y el mapa te mostrará sus cajas NAP'
+            ? `Zona ${zonaSeleccionada.nombre} — la infraestructura (mufas, cajas NAP, cables) y la cobertura salen en el mapa`
+            : 'Elige la zona antes, y el mapa te mostrará su infraestructura y cobertura'
         }
         icon="tabler:map-pin"
         size="xl"
@@ -736,6 +757,7 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
         <SelectorUbicacion
           valor={coords}
           onChange={setCoords}
+          centroInicial={centroZona}
           cajas={cajasZona.map((c) => ({
             id: c.id,
             codigo: c.codigo,
@@ -743,6 +765,7 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
             lng: c.lng,
             libres: c.bornes.filter((b) => b.estado === 'libre').length,
           }))}
+          mufas={mufasZona}
           alto={440}
         />
       </FormDialog>

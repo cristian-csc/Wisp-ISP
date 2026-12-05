@@ -12,7 +12,17 @@ export type EstadoCliente =
 
 export type TipoConexion = 'fibra_optica' | 'inalambrico' | 'satelital';
 
-export type Zona = { id: number; nombre: string };
+export type Zona = {
+  id: number;
+  nombre: string;
+  // Para abrir el mapa del registro centrado en la zona: el servidor (lat/lng)
+  // o el punto de referencia (centro_lat/centro_lng). El endpoint /zonas ya los
+  // trae; aquí solo se tipan como opcionales.
+  lat?: number | null;
+  lng?: number | null;
+  centro_lat?: number | null;
+  centro_lng?: number | null;
+};
 export type Plan = {
   id: number;
   codigo: string;

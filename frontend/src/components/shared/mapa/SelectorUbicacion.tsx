@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Circle, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Circle, Polyline, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Icon } from '@iconify/react';
@@ -46,6 +46,15 @@ const cajaIcon = L.divIcon({
   iconAnchor: [9, 9],
 });
 
+// Violeta, para que la mufa no se confunda con la casa del cliente, que es la
+// chincheta naranja protagonista de este mapa.
+const mufaIcon = L.divIcon({
+  html: `<div style="background:#7c3aed;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid white;box-shadow:0 2px 4px rgba(0,0,0,0.3);color:white;font-size:11px;font-weight:800">M</div>`,
+  className: '',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
+
 function ClickHandler({ onClick }: { onClick: (c: Coordenadas) => void }) {
   useMapEvents({
     click(e) {
@@ -82,6 +91,17 @@ export type CajaCercana = {
   libres?: number;
 };
 
+/** La infraestructura dibujada de la zona, solo para mostrarla en el mapa:
+ *  las mufas y las corridas (cables) que salen de ellas. Es para enseñarle al
+ *  cliente por dónde llega la red; no se puede editar desde aquí. */
+export type InfraMufa = {
+  id: number;
+  codigo: string;
+  lat?: number | null;
+  lng?: number | null;
+  corridas?: { id: number; color: string; trazado?: Coordenadas[] | null }[];
+};
+
 /**
  * Marcar dónde está la casa de un cliente.
  *
@@ -94,6 +114,7 @@ const SelectorUbicacion = ({
   valor,
   onChange,
   cajas = [],
+  mufas = [],
   radioCobertura = 150,
   centroInicial,
   alto = 420,
@@ -101,6 +122,9 @@ const SelectorUbicacion = ({
   valor: Coordenadas | null;
   onChange: (c: Coordenadas) => void;
   cajas?: CajaCercana[];
+  /** Mufas y sus corridas (cables), solo para mostrar la infraestructura de
+   *  la zona y enseñarle al cliente la cobertura. */
+  mufas?: InfraMufa[];
   /** Hasta dónde se estira el drop desde una caja, en metros */
   radioCobertura?: number;
   /** Dónde abrir el mapa cuando todavía no hay nada marcado */
@@ -111,6 +135,10 @@ const SelectorUbicacion = ({
   const topeZoom = capa === 'satelite' ? MAX_ZOOM_SATELITE : MAX_ZOOM_CALLE;
 
   const cajasUbicadas = cajas.filter((c) => c.lat != null && c.lng != null);
+  const mufasUbicadas = mufas.filter((m) => m.lat != null && m.lng != null);
+  const hayCorridas = mufas.some((m) =>
+    (m.corridas ?? []).some((c) => c.trazado != null && c.trazado.length > 1),
+  );
 
   const centro: [number, number] = valor
     ? [valor.lat, valor.lng]
@@ -175,6 +203,28 @@ const SelectorUbicacion = ({
           </Marker>
         ))}
 
+        {/* La infraestructura dibujada de la zona: las corridas (cables) con su
+            color y las mufas. Solo para verla — por dónde pasa la red. */}
+        {mufas.flatMap((m) =>
+          (m.corridas ?? [])
+            .filter((c) => c.trazado != null && c.trazado.length > 1)
+            .map((c) => (
+              <Polyline
+                key={`corrida-${c.id}`}
+                positions={c.trazado!.map((p) => [p.lat, p.lng] as [number, number])}
+                pathOptions={{ color: c.color, weight: 4, opacity: 0.9 }}
+              />
+            )),
+        )}
+
+        {mufasUbicadas.map((m) => (
+          <Marker key={`mufa-${m.id}`} position={[m.lat!, m.lng!]} icon={mufaIcon}>
+            <Tooltip direction="top" offset={[0, -10]}>
+              <b>Mufa {m.codigo}</b>
+            </Tooltip>
+          </Marker>
+        ))}
+
         {valor && (
           <Marker
             position={[valor.lat, valor.lng]}
@@ -193,7 +243,9 @@ const SelectorUbicacion = ({
       <LeyendaMapa
         items={[
           { color: '#C2410C', texto: 'Casa del cliente' },
+          ...(mufasUbicadas.length > 0 ? [{ color: '#7c3aed', texto: 'Mufa' }] : []),
           ...(cajasUbicadas.length > 0 ? [{ color: '#404040', texto: 'Caja NAP' }] : []),
+          ...(hayCorridas ? [{ color: '#5d87ff', texto: 'Corrida (cable)' }] : []),
         ]}
         nota={
           cajasUbicadas.length > 0
