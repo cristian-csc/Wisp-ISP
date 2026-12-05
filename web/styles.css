@@ -253,7 +253,7 @@ select {
 }
 .ticker div {
   width: max-content;
-  animation: marquee 60s linear infinite;
+  animation: marquee 90s linear infinite;
 }
 .section {
   padding: 115px 0;
