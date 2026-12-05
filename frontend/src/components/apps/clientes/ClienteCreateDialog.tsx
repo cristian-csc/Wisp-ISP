@@ -116,6 +116,10 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
     setResponsableAuto(false);
     setTelefono('');
     setDireccion('');
+    setCoords(null);
+    setMapaAbierto(false);
+    setCajasZona([]);
+    setMufasZona([]);
     setZonaId('');
     setPlanId('');
     setCantidadTv('0');
@@ -385,8 +389,9 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
         responsable_nombre: esEmpresa ? responsableNombre.trim() : undefined,
         telefono: telefono || undefined,
         direccion: direccion || undefined,
-        lat: coords?.lat,
-        lng: coords?.lng,
+        // La ubicación solo se captura en fibra; en inalámbrico no se manda.
+        lat: tipoConexion === 'fibra_optica' ? coords?.lat : undefined,
+        lng: tipoConexion === 'fibra_optica' ? coords?.lng : undefined,
         zona_id: Number(zonaId),
         plan_id: Number(planId),
         cantidad_tv: Number(cantidadTv) || 0,
@@ -585,11 +590,12 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
               </FieldIcon>
             </FormField>
 
-            {/* La ubicación de la casa. Dos formas de poner lo mismo: pegar lo
-                copiado de Google Maps, o marcarlo en el mapa. La primera es
-                más exacta cuando ya se midió en otra parte; la segunda, para
-                cuando no. Es opcional: el técnico puede corregirla al
-                instalar. */}
+            {/* La ubicación de la casa, SOLO en fibra: ahí está la red de
+                mufas/cajas que da sentido al mapa. El inalámbrico es punto a
+                punto y no usa esta infraestructura. Dos formas de poner lo
+                mismo: pegar lo de Google Maps, o marcarlo en el mapa. Es
+                opcional: el técnico puede corregirla al instalar. */}
+            {tipoConexion === 'fibra_optica' && (
             <div className="md:col-span-2 rounded-xl border border-ld bg-surface-2 p-3.5">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[230px] flex-1">
@@ -646,6 +652,7 @@ const ClienteCreateDialog = ({ open, onOpenChange, onCreated, tipoInicial }: Pro
                 </p>
               )}
             </div>
+            )}
           </FormSection>
 
           <FormSection title="Datos del servicio" icon="tabler:router">

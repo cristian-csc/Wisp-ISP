@@ -116,6 +116,7 @@ const SelectorUbicacion = ({
   cajas = [],
   mufas = [],
   radioCobertura = 150,
+  mostrarCobertura = false,
   centroInicial,
   alto = 420,
 }: {
@@ -127,6 +128,9 @@ const SelectorUbicacion = ({
   mufas?: InfraMufa[];
   /** Hasta dónde se estira el drop desde una caja, en metros */
   radioCobertura?: number;
+  /** Pintar los círculos de alcance alrededor de cada caja. Apagado por
+   *  defecto: con varias cajas se vuelve un laberinto de bolas grises. */
+  mostrarCobertura?: boolean;
   /** Dónde abrir el mapa cuando todavía no hay nada marcado */
   centroInicial?: Coordenadas | null;
   alto?: number;
@@ -185,14 +189,15 @@ const SelectorUbicacion = ({
         <LimiteDeZoom max={topeZoom} />
         <IrA punto={valor} />
 
-        {cajasUbicadas.map((c) => (
-          <Circle
-            key={`cob-${c.id}`}
-            center={[c.lat!, c.lng!]}
-            radius={radioCobertura}
-            pathOptions={{ color: '#404040', weight: 1, fillOpacity: 0.08 }}
-          />
-        ))}
+        {mostrarCobertura &&
+          cajasUbicadas.map((c) => (
+            <Circle
+              key={`cob-${c.id}`}
+              center={[c.lat!, c.lng!]}
+              radius={radioCobertura}
+              pathOptions={{ color: '#404040', weight: 1, fillOpacity: 0.08 }}
+            />
+          ))}
 
         {cajasUbicadas.map((c) => (
           <Marker key={c.id} position={[c.lat!, c.lng!]} icon={cajaIcon}>
@@ -248,7 +253,7 @@ const SelectorUbicacion = ({
           ...(hayCorridas ? [{ color: '#5d87ff', texto: 'Corrida (cable)' }] : []),
         ]}
         nota={
-          cajasUbicadas.length > 0
+          mostrarCobertura && cajasUbicadas.length > 0
             ? `El círculo es el alcance de ${radioCobertura} m desde cada caja`
             : undefined
         }
