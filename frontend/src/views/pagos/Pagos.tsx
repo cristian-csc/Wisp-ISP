@@ -182,11 +182,14 @@ function textoRecordatorio(c: ClienteListItem | null): string {
   if (!c) return '';
   const nombre = c.nombre.split(' ')[0];
   const plan = c.plan?.nombre ?? 'Internet';
-  const venc = fechaCorta(c.fecha_vencimiento);
   const monto = c.monto_mensual != null ? c.monto_mensual.toFixed(2) : '—';
+  // Sin vencimiento no se inventa fecha ni se afirma suspensión.
+  const intro = c.fecha_vencimiento
+    ? `te recordamos que tu servicio de internet (${plan}) vence el ${fechaCorta(c.fecha_vencimiento)}.`
+    : `te recordamos tu pago del servicio de internet (${plan}).`;
   return (
-    `Hola ${nombre}, te recordamos que tu servicio de internet (${plan}) vence el ${venc}.\n\n` +
-    `Puedes realizar tu pago de S/ ${monto} para evitar la suspensión del servicio.\n\n` +
+    `Hola ${nombre}, ${intro}\n\n` +
+    `Puedes realizar tu pago de S/ ${monto} para mantener tu servicio activo.\n\n` +
     `¡Gracias por tu preferencia!`
   );
 }
@@ -225,7 +228,6 @@ const Pagos = () => {
 
   // Ventanas flotantes: clientes por cobrar e historial completo.
   const [cobrarModalOpen, setCobrarModalOpen] = useState(false);
-  const [historialModalOpen, setHistorialModalOpen] = useState(false);
   const [modalSearch, setModalSearch] = useState('');
 
   const [pagos, setPagos] = useState<Pago[]>([]);
@@ -617,9 +619,9 @@ const Pagos = () => {
 
       {/* ── Ficha rápida + Cobro rápido ── */}
       {clienteSel ? (
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-          {/* Ficha rápida del cliente */}
-          <CardBox className="!p-0 overflow-hidden">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+          {/* Ficha rápida del cliente (izquierda, fila 1) */}
+          <CardBox className="order-1 overflow-hidden !p-0 lg:col-start-1 lg:row-start-1">
             <div
               className="flex items-center justify-between gap-3 px-5 py-4 text-white"
               style={{ background: 'linear-gradient(145deg, #1f1f1f, #000000)' }}
@@ -684,14 +686,6 @@ const Pagos = () => {
                   <Icon icon="tabler:receipt-2" height={15} className="mr-1.5" />
                   Registrar pago
                 </Button>
-                <Button size="sm" variant="outlinesuccess" disabled={enviandoAviso} onClick={() => handleEnviarAviso(clienteSel)}>
-                  <Icon icon="tabler:brand-whatsapp" height={15} className="mr-1.5" />
-                  Enviar recordatorio
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => abrirMensaje(clienteSel)}>
-                  <Icon icon="tabler:message-2" height={15} className="mr-1.5" />
-                  Mensaje personalizado
-                </Button>
                 <Button size="sm" variant="outline" onClick={() => abrirCompromiso(clienteSel)}>
                   <Icon icon="tabler:calendar-check" height={15} className="mr-1.5" />
                   Generar compromiso
@@ -716,8 +710,8 @@ const Pagos = () => {
             </div>
           </CardBox>
 
-          {/* Cobro rápido */}
-          <div ref={cobroRef} className="min-w-0">
+          {/* Cobro rápido (derecha, ocupa las dos filas) */}
+          <div ref={cobroRef} className="order-2 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <CardBox>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-base font-semibold">
@@ -741,12 +735,16 @@ const Pagos = () => {
                 />
               </FormField>
 
-              <CarritoMeses
-                mesInicio={mesPagado}
-                meses={mesesNum}
-                onChange={cambiarMeses}
-                cuota={cuotaCliente}
-              />
+              {/* Solo la lista de meses hace scroll: el total y las acciones
+                  quedan siempre visibles aunque se agreguen muchos meses. */}
+              <div className="max-h-60 overflow-y-auto">
+                <CarritoMeses
+                  mesInicio={mesPagado}
+                  meses={mesesNum}
+                  onChange={cambiarMeses}
+                  cuota={cuotaCliente}
+                />
+              </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <FormField label="Subtotal (S/)" htmlFor="montoPago" required>
@@ -872,6 +870,30 @@ const Pagos = () => {
             </div>
           </CardBox>
           </div>
+
+          {/* WhatsApp: debajo de la ficha (izquierda, fila 2) */}
+          <CardBox className="order-3 lg:col-start-1 lg:row-start-2">
+            <h3 className="mb-3 flex items-center gap-2 text-base font-semibold">
+              <Icon icon="tabler:brand-whatsapp" height={18} className="text-success-text" />
+              Mensaje de recordatorio (WhatsApp)
+            </h3>
+            <div className="rounded-xl rounded-tl-sm bg-lightsuccess p-3.5 text-sm text-success-text">
+              <p className="whitespace-pre-wrap">{textoRecordatorio(clienteSel)}</p>
+              {clienteSel.fecha_vencimiento && (
+                <p className="mt-2 text-right text-[11px] text-success-text/70">Vista previa · datos reales</p>
+              )}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={() => abrirMensaje(clienteSel)}>
+                <Icon icon="tabler:pencil" height={14} className="mr-1.5" />
+                Personalizar mensaje
+              </Button>
+              <Button size="sm" variant="success" disabled={enviandoAviso} onClick={() => handleEnviarAviso(clienteSel)}>
+                <Icon icon="tabler:brand-whatsapp" height={14} className="mr-1.5" />
+                Enviar por WhatsApp
+              </Button>
+            </div>
+          </CardBox>
         </div>
       ) : (
         <CardBox className="flex flex-col items-center justify-center gap-2 py-10 text-center">
@@ -885,87 +907,13 @@ const Pagos = () => {
         </CardBox>
       )}
 
-      {/* ── Últimos cobros + recordatorio WhatsApp ──
-          La lista de "requieren atención" vive en la ventana "Clientes por
-          cobrar"; el historial completo, en "Ver todos". */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <CardBox>
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-base font-semibold">
-                <Icon icon="tabler:receipt" height={18} className="text-primary" />
-                Últimos cobros
-              </h3>
-              <button
-                type="button"
-                className="text-xs font-medium text-primary hover:underline"
-                onClick={() => setHistorialModalOpen(true)}
-              >
-                Ver todos →
-              </button>
-            </div>
-            {pagos.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted-foreground">Aún no hay cobros.</p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-border">
-                {pagos.slice(0, 5).map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 py-2.5">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Icon icon="tabler:file-invoice" height={18} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{p.cliente?.nombre ?? `#${p.cliente_id}`}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {p.fecha_pago} · <span className="capitalize">{p.metodo_pago}</span>
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-sm font-semibold text-success-text">S/ {p.monto.toFixed(2)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardBox>
-
-          <CardBox>
-            <h3 className="mb-3 flex items-center gap-2 text-base font-semibold">
-              <Icon icon="tabler:brand-whatsapp" height={18} className="text-success-text" />
-              Mensaje de recordatorio (WhatsApp)
-            </h3>
-            {clienteSel ? (
-              <>
-                <div className="rounded-xl rounded-tl-sm bg-lightsuccess p-3.5 text-sm text-success-text">
-                  <p className="whitespace-pre-wrap">{textoRecordatorio(clienteSel)}</p>
-                  <p className="mt-2 text-right text-[11px] text-success-text/70">Vista previa · datos reales</p>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-                  <Button size="sm" variant="outline" onClick={() => abrirMensaje(clienteSel)}>
-                    <Icon icon="tabler:pencil" height={14} className="mr-1.5" />
-                    Personalizar mensaje
-                  </Button>
-                  <Button size="sm" variant="success" disabled={enviandoAviso} onClick={() => handleEnviarAviso(clienteSel)}>
-                    <Icon icon="tabler:brand-whatsapp" height={14} className="mr-1.5" />
-                    Enviar por WhatsApp
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="py-4 text-center text-sm text-muted-foreground">
-                Selecciona un cliente para ver y enviar su recordatorio.
-              </p>
-            )}
-          </CardBox>
-      </div>
-
-      {/* ── Historial completo: ventana flotante "Ver todos" ── */}
-      <FormDialog
-        open={historialModalOpen}
-        onOpenChange={setHistorialModalOpen}
-        title="Historial de pagos"
-        subtitle="Todos los cobros, con filtros, comprobantes y recibos"
-        icon="tabler:receipt-2"
-        tone="brand"
-        size="xl"
-      >
-        <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
+      {/* ── Historial de pagos (a todo el ancho, debajo de las dos columnas) ── */}
+      <CardBox>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="flex items-center gap-2 text-base font-semibold">
+            <Icon icon="tabler:receipt-2" height={18} className="text-primary" />
+            Historial de pagos
+          </h3>
           <div className="flex flex-wrap gap-3">
             <Select value={mesSel} onValueChange={setMesSel}>
               <SelectTrigger className="w-40">
@@ -1119,7 +1067,7 @@ const Pagos = () => {
             </div>
           </div>
         )}
-      </FormDialog>
+      </CardBox>
 
       {/* ── Ventana "Clientes por cobrar" ── */}
       <FormDialog
