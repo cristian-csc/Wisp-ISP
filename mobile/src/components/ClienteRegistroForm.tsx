@@ -412,13 +412,13 @@ export function ClienteRegistroForm({ onDone }: { onDone: (nombre: string) => vo
         {!fotoObligatoria && (
           <View style={f.pinHint}>
             <Ionicons name="information-circle-outline" size={16} color={COLORS.mutedForeground} style={{ marginRight: 6, marginTop: 1 }} />
-            <Text style={f.pinHintText}>Si estás frente a la vivienda, toma la foto ahora. Si te llamaron por teléfono, déjala — el técnico la tomará al ir a instalar.</Text>
+            <Text style={f.pinHintText}>La ubicación y la foto son opcionales. Si estás frente a la vivienda, márcalas ahora; si te llamaron por teléfono, déjalas — el técnico marcará la ubicación correcta y tomará la foto al ir a instalar.</Text>
           </View>
         )}
         <TouchableOpacity style={[f.captureBtn, coords && f.captureBtnDone, !fotoObligatoria && { marginTop: 10 }]} onPress={() => setMapaAbierto(true)}>
           <Ionicons name={coords ? 'checkmark-circle' : 'map-outline'} size={19} color={coords ? COLORS.success : COLORS.mutedForeground} />
           <Text style={[f.captureBtnText, coords && { color: COLORS.success }]}>
-            {coords ? `Ubicación marcada (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}) — tocar para ajustar` : 'Marcar ubicación en el mapa'}
+            {coords ? `Ubicación marcada (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}) — tocar para ajustar` : 'Marcar ubicación en el mapa (opcional)'}
           </Text>
         </TouchableOpacity>
 

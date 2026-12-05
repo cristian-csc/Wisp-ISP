@@ -374,6 +374,10 @@ export type InstalarClienteInput = {
   /** AAAA-MM-DD. El dia en que quedo funcionando; de ahi sale el dia de pago
    *  del cliente. Si no va, el servidor usa hoy. */
   fecha_activacion?: string;
+  /** Ubicacion corregida de la casa en el mapa. Opcional: si el tecnico no la
+   *  toca, queda la del registro. */
+  lat?: number | null;
+  lng?: number | null;
 };
 
 export async function instalarCliente(id: number, data: InstalarClienteInput): Promise<void> {
@@ -516,6 +520,16 @@ export async function getCajaNap(id: number): Promise<CajaNap> {
 
 // ── Mufas ─────────────────────────────────────────────────────────────────────
 
+/** Un tendido (cable) que sale de la mufa; solo para dibujarlo en el mapa. */
+export type Corrida = {
+  id: number;
+  nombre: string;
+  /** Hexadecimal #rrggbb, para distinguir corridas que se cruzan. */
+  color: string;
+  metros: number | null;
+  trazado: { lat: number; lng: number }[] | null;
+};
+
 export type Mufa = {
   id: number;
   codigo: string;
@@ -525,6 +539,7 @@ export type Mufa = {
   descripcion: string | null;
   activo: boolean;
   total_cajas: number;
+  corridas?: Corrida[];
 };
 
 /** Sin filtro de zona: el backend ya limita a las zonas asignadas cuando el

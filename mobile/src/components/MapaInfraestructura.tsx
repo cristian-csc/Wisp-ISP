@@ -84,7 +84,12 @@ export default function MapaInfraestructura({
 
   return (
     <View style={s.container}>
-      <WebView ref={webViewRef} source={{ html }} style={{ flex: 1 }} />
+      <WebView
+        ref={webViewRef}
+        source={{ html }}
+        style={{ flex: 1 }}
+        onLoadEnd={() => webViewRef.current?.injectJavaScript('window.fixSize && window.fixSize(); true;')}
+      />
       <TouchableOpacity
         style={s.centrarBtn}
         onPress={() => webViewRef.current?.injectJavaScript('centrarEnMi(); true;')}

@@ -2,8 +2,15 @@ import { COLORS } from '@/theme/colors';
 
 export type ClientePin = { lat: number; lng: number; nombre: string };
 
-/** Lo que el mapa necesita saber de una mufa. */
-export type MufaMapa = { lat: number | null; lng: number | null; codigo: string; total_cajas: number };
+/** Lo que el mapa necesita saber de una mufa, incluidas sus corridas (cables)
+ *  para dibujarlas. */
+export type MufaMapa = {
+  lat: number | null;
+  lng: number | null;
+  codigo: string;
+  total_cajas: number;
+  corridas?: { color: string; trazado: { lat: number; lng: number }[] | null }[];
+};
 
 /** Lo que el mapa necesita saber de una caja NAP. */
 export type CajaMapa = {
@@ -39,6 +46,14 @@ export function buildMapHtml(
       total: c.bornes.length,
     }));
 
+  // Las corridas (cables) de todas las mufas, cada una con su color. Solo las
+  // que tienen trazado dibujable (2+ puntos).
+  const corridaLineas = mufas.flatMap((m) =>
+    (m.corridas ?? [])
+      .filter((c) => c.trazado != null && c.trazado.length > 1)
+      .map((c) => ({ color: c.color, puntos: c.trazado!.map((p) => [p.lat, p.lng]) })),
+  );
+
   const centro =
     clientePin ??
     (cajaMarcadores[0]
@@ -56,6 +71,8 @@ export function buildMapHtml(
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     html, body, #map { height: 100%; margin: 0; padding: 0; }
+    /* Gris claro de "tierra" mientras cargan los tiles: así nunca se ve negro. */
+    #map { background: #e5e3df; }
     .capa-toggle { position: absolute; top: 10px; right: 10px; z-index: 1000; background: white; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.25); overflow: hidden; display: flex; font-family: sans-serif; }
     .capa-toggle button { border: none; background: white; padding: 8px 12px; font-size: 12px; font-weight: 600; color: ${COLORS.mutedForeground}; }
     .capa-toggle button.activo { background: ${COLORS.primary}; color: white; }
@@ -134,6 +151,12 @@ export function buildMapHtml(
       className: '', iconSize: [20, 20], iconAnchor: [10, 10],
     });
 
+    // Las corridas (cables) van primero, debajo de los pines.
+    const corridas = ${JSON.stringify(corridaLineas)};
+    corridas.forEach(function(co) {
+      L.polyline(co.puntos, { color: co.color, weight: 4, opacity: 0.9 }).addTo(map);
+    });
+
     const mufas = ${JSON.stringify(mufaMarcadores)};
     mufas.forEach(function(m) {
       L.marker([m.lat, m.lng], { icon: mufaIcon }).addTo(map)
@@ -189,6 +212,19 @@ export function buildMapHtml(
       if (meMarker) map.setView(meMarker.getLatLng(), 17);
     }
     window.centrarEnMi = centrarEnMi;
+
+    // El mapa negro: en el WebView, Leaflet se monta antes de que el contenedor
+    // tenga su tamaño final y no carga los tiles hasta que algo lo fuerza
+    // (por eso "se arreglaba" al tocar el GPS, que movía la vista). invalidateSize
+    // recalcula el tamaño y pide los tiles. Se llama varias veces por si el
+    // layout tarda, y también desde React en onLoadEnd (window.fixSize).
+    function fixSize() { map.invalidateSize(false); }
+    window.fixSize = fixSize;
+    setTimeout(fixSize, 0);
+    setTimeout(fixSize, 250);
+    setTimeout(fixSize, 700);
+    window.addEventListener('resize', fixSize);
+    window.addEventListener('orientationchange', fixSize);
   </script>
 </body>
 </html>`;

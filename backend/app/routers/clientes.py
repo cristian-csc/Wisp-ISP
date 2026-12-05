@@ -1207,6 +1207,13 @@ def instalar_cliente(
     cliente.tecnico_instalador_id = current_user.id
     cliente.metros_cable = data.metros_cable
 
+    # El técnico, parado frente a la vivienda, puede corregir el punto en el
+    # mapa; si lo manda, pisa el del registro (que a veces entró vacío o
+    # aproximado). Si no lo toca, se queda el que había.
+    if data.lat is not None and data.lng is not None:
+        cliente.lat = data.lat
+        cliente.lng = data.lng
+
     if borne is not None:
         borne.estado = models.EstadoBorne.ocupado
         borne.cliente_id = cliente.id

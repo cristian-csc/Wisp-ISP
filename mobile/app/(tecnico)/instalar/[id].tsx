@@ -12,6 +12,7 @@ import { COLORS } from '@/theme/colors';
 import { alerta } from '@/components/Aviso';
 import { SelectorCajaNap } from '@/components/SelectorCajaNap';
 import { SelectorOnu } from '@/components/SelectorOnu';
+import { UbicacionPickerModal } from '@/components/UbicacionPickerModal';
 
 /** La fecha de hace `dias` dias, a medianoche local. */
 function haceDias(dias: number): Date {
@@ -62,6 +63,12 @@ export default function InstalarScreen() {
   const [fotoCajaNap, setFotoCajaNap] = useState<string | null>(null);
   const [fotoRouter, setFotoRouter] = useState<string | null>(null);
 
+  // La ubicación de la casa: arranca con la que trae el cliente y el técnico,
+  // parado frente a la vivienda, puede corregirla en el mapa. Se manda al
+  // confirmar la instalación.
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [mapaAbierto, setMapaAbierto] = useState(false);
+
   useEffect(() => {
     (async () => {
       try {
@@ -72,6 +79,7 @@ export default function InstalarScreen() {
           getEvidenciasCliente(Number(id)).catch(() => []),
         ]);
         setCliente(c);
+        setCoords(c.lat != null && c.lng != null ? { lat: c.lat, lng: c.lng } : null);
         navigation.setOptions({ title: `Instalar: ${c.nombre}` });
         const enSuZona = cj.filter(x => x.zona_id === c.zona?.id);
         setCajas(enSuZona.length ? enSuZona : cj);
@@ -151,6 +159,8 @@ export default function InstalarScreen() {
         metros_cable: metros ? Number(metros) : undefined,
         potencia_optica_dbm: potencia ? Number(potencia) : undefined,
         codigo_precinto: precinto.trim() || undefined,
+        lat: coords?.lat,
+        lng: coords?.lng,
       });
       if (!tieneFoto && fotoUri) {
         try {
@@ -212,18 +222,26 @@ export default function InstalarScreen() {
             </Text>
           </View>
         )}
-        {cliente.lat != null && cliente.lng != null && (
+        <View style={s.ubicacionFila}>
           <TouchableOpacity
             style={s.ubicacionBtn}
             onPress={() => router.push({
               pathname: '/(tecnico)/mapa',
-              params: { clienteLat: String(cliente.lat), clienteLng: String(cliente.lng), clienteNombre: cliente.nombre },
+              params: coords
+                ? { clienteLat: String(coords.lat), clienteLng: String(coords.lng), clienteNombre: cliente.nombre }
+                : {},
             })}
           >
-            <Ionicons name="location-outline" size={16} color={COLORS.mutedForeground} />
-            <Text style={s.ubicacionBtnText}>Ver ubicación del cliente</Text>
+            <Ionicons name="map-outline" size={16} color={COLORS.mutedForeground} />
+            <Text style={s.ubicacionBtnText}>Ver mapa de la zona</Text>
           </TouchableOpacity>
-        )}
+          <TouchableOpacity style={[s.ubicacionBtn, coords && s.ubicacionBtnDone]} onPress={() => setMapaAbierto(true)}>
+            <Ionicons name={coords ? 'location' : 'location-outline'} size={16} color={coords ? COLORS.success : COLORS.mutedForeground} />
+            <Text style={[s.ubicacionBtnText, coords && { color: COLORS.success }]}>
+              {coords ? 'Corregir ubicación' : 'Marcar ubicación'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Caja, borne y ONU son de la fibra. Un enlace inalambrico no
@@ -422,6 +440,13 @@ export default function InstalarScreen() {
           </>
         )}
       </TouchableOpacity>
+
+      <UbicacionPickerModal
+        visible={mapaAbierto}
+        coordsIniciales={coords}
+        onCancel={() => setMapaAbierto(false)}
+        onConfirm={(c) => { setCoords(c); setMapaAbierto(false); }}
+      />
     </ScrollView>
   );
 }
@@ -443,7 +468,9 @@ const s = StyleSheet.create({
     paddingHorizontal: 10,
   },
   instalacionTexto: { flex: 1, fontSize: 12, fontWeight: '700', color: COLORS.brandStrong },
-  ubicacionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 10, borderWidth: 1, borderColor: COLORS.dark, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
+  ubicacionFila: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  ubicacionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: COLORS.dark, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
+  ubicacionBtnDone: { borderColor: COLORS.success, backgroundColor: COLORS.lightsuccess },
   ubicacionBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.dark },
   sectionTitle: { fontSize: 11, fontWeight: '800', color: COLORS.dark, letterSpacing: 1.5, marginBottom: 10 },
   chip: { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, marginRight: 10, backgroundColor: COLORS.card },

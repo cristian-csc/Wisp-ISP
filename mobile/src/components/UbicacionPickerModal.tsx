@@ -13,7 +13,11 @@ function buildPickerHtml(centro: Coords): string {
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <style>html, body, #map { height: 100%; margin: 0; padding: 0; }</style>
+  <style>
+    html, body, #map { height: 100%; margin: 0; padding: 0; }
+    /* Gris claro de "tierra" mientras cargan los tiles: así nunca se ve negro. */
+    #map { background: #e5e3df; }
+  </style>
 </head>
 <body>
   <div id="map"></div>
@@ -49,6 +53,19 @@ function buildPickerHtml(centro: Coords): string {
     };
 
     enviarPosicion();
+
+    // El mapa negro: en el WebView, Leaflet se monta antes de que el contenedor
+    // tenga su tamaño final y no carga los tiles hasta que algo lo fuerza (por
+    // eso se "arreglaba" al tocar el GPS, que movía la vista). invalidateSize
+    // recalcula el tamaño y pide los tiles; se llama varias veces y también
+    // desde React en onLoadEnd (window.fixSize).
+    function fixSize() { map.invalidateSize(false); }
+    window.fixSize = fixSize;
+    setTimeout(fixSize, 0);
+    setTimeout(fixSize, 250);
+    setTimeout(fixSize, 700);
+    window.addEventListener('resize', fixSize);
+    window.addEventListener('orientationchange', fixSize);
   </script>
 </body>
 </html>`;
@@ -150,7 +167,13 @@ export function UbicacionPickerModal({ visible, coordsIniciales, onCancel, onCon
         {buscandoGps || !html ? (
           <ActivityIndicator style={{ flex: 1 }} color={COLORS.white} />
         ) : (
-          <WebView ref={webViewRef} source={{ html }} style={{ flex: 1 }} onMessage={onMessage} />
+          <WebView
+            ref={webViewRef}
+            source={{ html }}
+            style={{ flex: 1 }}
+            onMessage={onMessage}
+            onLoadEnd={() => webViewRef.current?.injectJavaScript('window.fixSize && window.fixSize(); true;')}
+          />
         )}
 
         <View style={s.hint}>

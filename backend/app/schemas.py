@@ -450,6 +450,11 @@ class ClienteInstalarRequest(BaseModel):
     # jueves. De esta fecha sale el dia de pago del cliente, asi que la pone
     # quien estuvo ahi. Si no viene, es hoy.
     fecha_activacion: Optional[date] = None
+    # Si el tecnico corrige la ubicacion de la casa en el mapa al instalar
+    # --es quien esta parado frente a la vivienda-- viene aqui y se guarda.
+    # Opcional: si no la toca, queda la que puso quien registro.
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class ClienteDatosInstalacionRequest(BaseModel):
