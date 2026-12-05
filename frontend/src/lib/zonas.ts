@@ -15,6 +15,10 @@ export type Zona = {
   lista_corte: string | null;
   lat: number | null;
   lng: number | null;
+  /** Punto de referencia de la zona (p. ej. la plaza), para centrar el mapa
+   *  cuando aún no hay infraestructura dibujada. Aparte del servidor (lat/lng). */
+  centro_lat: number | null;
+  centro_lng: number | null;
   descripcion: string | null;
   tiendas_pago: string | null;
   /** Costo de instalación que cobra esta zona una sola vez. 0 = no cobra. */
@@ -64,6 +68,9 @@ export async function updateZonaDatos(id: number, data: {
   nombre?: string;
   lat?: number;
   lng?: number;
+  /** Punto de referencia de la zona (plaza). */
+  centro_lat?: number;
+  centro_lng?: number;
   descripcion?: string;
   tiendas_pago?: string;
   /** Costo de instalación de la zona, en soles. 0 = no cobra instalación. */

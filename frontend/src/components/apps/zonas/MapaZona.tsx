@@ -142,6 +142,46 @@ function LimiteDeZoom({ max }: { max: number }) {
   return null;
 }
 
+/**
+ * Encuadra el mapa en toda la infraestructura ubicada (servidor, mufas, cajas
+ * y corridas) al abrir o cambiar de zona, para que caiga justo donde está la
+ * zona en vez de dejar a quien mira buscándola.
+ *
+ * Reencuadra en dos momentos y en ningún otro:
+ *  - cuando cambia la zona (fitKey), que es abrir una o saltar a otra;
+ *  - cuando aparecen los primeros puntos, porque los datos llegan por red
+ *    después de que el mapa ya se montó.
+ * No reencuadra al mover algo (el conteo de puntos no cambia) ni al dibujar
+ * una corrida (va en otra capa), así no da saltos mientras se trabaja.
+ */
+function EncuadrarInfra({
+  fitKey,
+  puntos,
+}: {
+  fitKey: string | number;
+  puntos: [number, number][];
+}) {
+  const map = useMap();
+  const anterior = useRef<{ key: string | number; teniaPuntos: boolean } | null>(null);
+  useEffect(() => {
+    const cambioZona = !anterior.current || anterior.current.key !== fitKey;
+    const aparecieron =
+      anterior.current != null && !anterior.current.teniaPuntos && puntos.length > 0;
+    anterior.current = { key: fitKey, teniaPuntos: puntos.length > 0 };
+    if (!cambioZona && !aparecieron) return;
+    if (puntos.length === 0) return;
+    if (puntos.length === 1) {
+      map.setView(puntos[0], 16);
+      return;
+    }
+    map.fitBounds(L.latLngBounds(puntos), { padding: [50, 50], maxZoom: 17 });
+    // puntos.length basta para detectar los dos momentos; el array entero
+    // cambia en cada render y dispararía el efecto de más.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey, puntos.length, map]);
+  return null;
+}
+
 export default function MapaZona({
   serverLat,
   serverLng,
@@ -160,6 +200,8 @@ export default function MapaZona({
   onMoverCaja,
   onAgregarCajaAMufa,
   onDibujarCorridaMufa,
+  centroZona,
+  fitKey = 'zona',
   alto = 560,
 }: {
   serverLat: number | null;
@@ -193,6 +235,11 @@ export default function MapaZona({
   onAgregarCajaAMufa?: (mufa: Mufa) => void;
   /** Empezar a dibujar una corrida de esa mufa sin pasar por su ficha. */
   onDibujarCorridaMufa?: (mufa: Mufa) => void;
+  /** Punto de referencia de la zona (plaza): dónde abrir el mapa cuando la
+   *  zona todavía no tiene nada ubicado. */
+  centroZona?: { lat: number; lng: number } | null;
+  /** Cambia al abrir o cambiar de zona; dispara el encuadre automático. */
+  fitKey?: string | number;
   /** Alto del mapa en píxeles — la pantalla decide cuánto espacio darle */
   alto?: number;
 }) {
@@ -215,12 +262,31 @@ export default function MapaZona({
    *  dibujar ni centrar. */
   const mufasUbicadas = mufas.filter((m) => m.lat != null && m.lng != null);
 
+  /** Todo lo que está ubicado en el terreno, para encuadrar el mapa en ello:
+   *  servidor + mufas + cajas + los puntos de cada corrida. */
+  const puntos: [number, number][] = [
+    ...(serverLat != null && serverLng != null
+      ? [[serverLat, serverLng] as [number, number]]
+      : []),
+    ...mufasUbicadas.map((m) => [m.lat!, m.lng!] as [number, number]),
+    ...cajas
+      .filter((c) => c.lat != null && c.lng != null)
+      .map((c) => [c.lat!, c.lng!] as [number, number]),
+    ...mufas.flatMap((m) =>
+      (m.corridas ?? [])
+        .flatMap((c) => c.trazado ?? [])
+        .map((p) => [p.lat, p.lng] as [number, number]),
+    ),
+  ];
+
+  /** Centro inicial SOLO para cuando la zona no tiene nada ubicado: el punto
+   *  de referencia (la plaza) si lo pusieron, y si no, Juliaca. Cuando sí hay
+   *  infraestructura, EncuadrarInfra la enmarca toda y manda sobre esto. */
   const centro: [number, number] =
-    serverLat != null && serverLng != null
-      ? [serverLat, serverLng]
-      : mufas[0]?.lat != null && mufas[0]?.lng != null
-      ? [mufas[0].lat!, mufas[0].lng!]
-      : [-12.0464, -77.0428]; // Lima, fallback si no hay nada ubicado todavía
+    puntos[0] ??
+    (centroZona != null
+      ? [centroZona.lat, centroZona.lng]
+      : [-15.4997, -70.1337]); // Juliaca, el área de cobertura real
 
   /** Solo se nombra lo que de verdad está en el mapa. */
   const itemsLeyenda: ItemLeyenda[] = [
@@ -340,6 +406,7 @@ export default function MapaZona({
         <AjustarTamanoMapa />
         <ControlesZoom volverA={{ centro, zoom: 15 }} />
         <LimiteDeZoom max={topeZoom} />
+        <EncuadrarInfra fitKey={fitKey} puntos={puntos} />
         <ColocarEnElCentro modo={modoColocar} onColocar={onColocarPin} />
 
         {serverLat != null && serverLng != null && (

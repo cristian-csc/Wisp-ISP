@@ -145,6 +145,9 @@ class ZonaBase(BaseModel):
     lista_corte: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
+    # Punto de referencia de la zona (p. ej. la plaza), aparte del servidor.
+    centro_lat: Optional[float] = None
+    centro_lng: Optional[float] = None
     descripcion: Optional[str] = None
     tiendas_pago: Optional[str] = None
     # Costo de instalación que cobra esta zona una sola vez. 0 = no cobra.
@@ -225,6 +228,9 @@ class ZonaDatosUpdate(BaseModel):
     nombre: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
+    # Punto de referencia de la zona (plaza), para centrar el mapa.
+    centro_lat: Optional[float] = None
+    centro_lng: Optional[float] = None
     descripcion: Optional[str] = None
     tiendas_pago: Optional[str] = None
     ip_lan: Optional[str] = None

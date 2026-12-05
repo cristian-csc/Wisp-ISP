@@ -182,6 +182,11 @@ class Zona(Base):
     lista_corte = Column(String(100))
     lat = Column(Float)
     lng = Column(Float)
+    # Punto de referencia de la zona (p. ej. la plaza), aparte del servidor
+    # (lat/lng): sirve para centrar el mapa cuando la zona todavía no tiene
+    # infraestructura dibujada, así al abrirla no salta a otro lado.
+    centro_lat = Column(Float)
+    centro_lng = Column(Float)
     descripcion = Column(Text)
     tiendas_pago = Column(Text)
     # Costo de instalación que se cobra UNA sola vez, al registrar el primer

@@ -191,6 +191,7 @@ const ZonaDetail = () => {
   const [editZonaIpWireguard, setEditZonaIpWireguard] = useState('');
   const [editZonaPool, setEditZonaPool] = useState('');
   const [editZonaListaCorte, setEditZonaListaCorte] = useState('');
+  const [editZonaCentro, setEditZonaCentro] = useState<{ lat: number; lng: number } | null>(null);
   const [editZonaError, setEditZonaError] = useState<string | null>(null);
   /** Lo que contestó el router la última vez que se le preguntó. */
   const [datosRouter, setDatosRouter] = useState<DatosDelRouter | null>(null);
@@ -269,6 +270,11 @@ const ZonaDetail = () => {
     setEditZonaIpWireguard(zona.ip_wireguard ?? '');
     setEditZonaPool(zona.pool_pppoe ?? '');
     setEditZonaListaCorte(zona.lista_corte ?? '');
+    setEditZonaCentro(
+      zona.centro_lat != null && zona.centro_lng != null
+        ? { lat: zona.centro_lat, lng: zona.centro_lng }
+        : null,
+    );
     setEditZonaError(null);
     setEditandoZona(true);
   }
@@ -299,6 +305,8 @@ const ZonaDetail = () => {
         ip_wireguard: editZonaIpWireguard.trim() || undefined,
         pool_pppoe: editZonaPool.trim() || undefined,
         lista_corte: editZonaListaCorte.trim() || undefined,
+        centro_lat: editZonaCentro?.lat,
+        centro_lng: editZonaCentro?.lng,
       });
       setEditandoZona(false);
       reload();
@@ -707,6 +715,12 @@ const ZonaDetail = () => {
         <MapaZona
           serverLat={zona.lat}
           serverLng={zona.lng}
+          centroZona={
+            zona.centro_lat != null && zona.centro_lng != null
+              ? { lat: zona.centro_lat, lng: zona.centro_lng }
+              : null
+          }
+          fitKey={zona.id}
           mufas={mufas}
           cajas={cajas}
           onMufaClick={handleVerMufa}
@@ -1276,6 +1290,16 @@ const ZonaDetail = () => {
                 />
               </FieldIcon>
             </FormField>
+            <CampoCoordenadas
+              valor={editZonaCentro}
+              onChange={setEditZonaCentro}
+              label="Punto de referencia (plaza)"
+            />
+            <p className="md:col-span-2 -mt-1 text-xs text-muted-foreground">
+              Con esto el mapa se abre aquí cuando la zona aún no tiene
+              infraestructura dibujada. Pégala de Google Maps. Si la zona ya
+              tiene mufas o cajas, el mapa encuadra esas solo.
+            </p>
           </FormSection>
 
           <FormSection

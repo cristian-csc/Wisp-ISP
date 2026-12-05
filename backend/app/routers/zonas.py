@@ -365,6 +365,8 @@ def _zona_to_dict(
         "nombre": zona.nombre,
         "lat": zona.lat,
         "lng": zona.lng,
+        "centro_lat": zona.centro_lat,
+        "centro_lng": zona.centro_lng,
         "descripcion": zona.descripcion,
         "tiendas_pago": zona.tiendas_pago,
         "costo_instalacion": zona.costo_instalacion or 0,
