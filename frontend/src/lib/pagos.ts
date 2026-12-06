@@ -201,15 +201,21 @@ export type ReporteCajaPago = {
   monto: number;
   metodo_pago: string;
   registrado_por: string | null;
+  fecha: string | null;
   hora: string | null;
 };
 
 export type ReporteCaja = {
-  fecha: string;
+  desde: string;
+  hasta: string;
+  es_un_dia: boolean;
   total: number;
   cantidad_pagos: number;
+  incluir_detalle: boolean;
   por_metodo: { metodo: string; total: number; cantidad: number }[];
   por_usuario: { usuario_id: number | null; nombre: string; rol: string | null; total: number; cantidad: number }[];
+  por_zona: { zona_id: number | null; zona_nombre: string; total: number; cantidad: number }[];
+  por_mes: { mes: string; total: number; cantidad: number }[];
   pagos: ReporteCajaPago[];
 };
 
@@ -244,8 +250,9 @@ export async function getReporteInstalaciones(
   return data;
 }
 
-export async function getReporteCaja(fecha: string, zonaId?: number): Promise<ReporteCaja> {
-  const { data } = await api.get('/pagos/reporte-caja', { params: { fecha, zona_id: zonaId } });
+/** Caja de un período: día (desde==hasta), mes, año o rango libre. */
+export async function getReporteCaja(desde: string, hasta: string, zonaId?: number): Promise<ReporteCaja> {
+  const { data } = await api.get('/pagos/reporte-caja', { params: { desde, hasta, zona_id: zonaId } });
   return data;
 }
 
@@ -275,16 +282,19 @@ export async function descargarReportePagos(
   );
 }
 
-/** El corte de caja de un día, con el desglose por método y por cobrador. */
+/** La caja de un período (día, mes, año o rango), con el desglose por método,
+ *  por cobrador y —en rangos— por zona y mes a mes. */
 export async function descargarReporteCaja(
   formato: FormatoReporte,
-  fecha: string,
+  desde: string,
+  hasta: string,
   zonaId?: number,
 ): Promise<void> {
+  const base = desde === hasta ? `caja-${desde}` : `caja-${desde}_a_${hasta}`;
   await descargarDeApi(
     '/pagos/reporte-caja/exportar',
-    { formato, fecha, zona_id: zonaId },
-    `corte-caja-${fecha}.${EXT[formato]}`,
+    { formato, desde, hasta, zona_id: zonaId },
+    `${base}.${EXT[formato]}`,
   );
 }
 

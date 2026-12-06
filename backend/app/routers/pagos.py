@@ -759,37 +759,58 @@ def recaudado_hoy(
     return {"fecha": hoy.isoformat(), "total": float(total or 0), "cantidad": int(cantidad or 0)}
 
 
-def _datos_caja(db: Session, fecha: Optional[date], zona_id: Optional[int]) -> dict:
-    """Corte de caja del día: cuánto entró, por qué método (para saber qué
-    hay que cuadrar en efectivo vs. lo digital) y quién lo cobró — clave
-    para que atención al cliente rinda cuentas al final del turno.
+# Un corte de caja de más de 31 días (un año, por ejemplo) puede tener miles de
+# pagos: listarlos uno por uno no sirve ni en pantalla ni en PDF. Hasta ese
+# tope se devuelve el detalle pago a pago; por encima, solo el resumen (por mes,
+# zona, método y cajero), que es lo que de verdad se mira en un rango largo.
+_DIAS_CON_DETALLE = 31
 
-    Lo usan el endpoint que alimenta la pantalla y el que arma el archivo
-    descargable, para que los dos digan lo mismo."""
-    if not fecha:
-        fecha = date.today()
+
+def _datos_caja(
+    db: Session,
+    desde: Optional[date] = None,
+    hasta: Optional[date] = None,
+    zona_id: Optional[int] = None,
+) -> dict:
+    """Corte de caja de un período: cuánto entró, por qué método (para cuadrar
+    efectivo vs. digital), quién lo cobró, por zona y mes a mes — clave para
+    que atención al cliente rinda cuentas al cerrar turno y para ver el mes o
+    el año de un vistazo.
+
+    Un solo día es el caso `desde == hasta`. Lo usan el endpoint que alimenta
+    la pantalla y el que arma el archivo descargable, para que digan lo mismo.
+    """
+    hoy = date.today()
+    if not desde:
+        desde = hoy
+    if not hasta:
+        hasta = desde
+    if hasta < desde:
+        desde, hasta = hasta, desde
 
     query = db.query(models.Pago).options(
         joinedload(models.Pago.cliente).joinedload(models.Cliente.zona),
         joinedload(models.Pago.registrador),
     ).filter(
-        models.Pago.fecha_pago == fecha,
+        models.Pago.fecha_pago >= desde,
+        models.Pago.fecha_pago <= hasta,
         models.Pago.estado == models.EstadoPago.pagado,
     )
     if zona_id:
         query = query.join(models.Cliente).filter(models.Cliente.zona_id == zona_id)
 
-    pagos = query.order_by(models.Pago.creado_en.asc()).all()
+    pagos = query.order_by(models.Pago.fecha_pago.asc(), models.Pago.creado_en.asc()).all()
     total = sum(p.monto for p in pagos)
 
     por_metodo: dict = {}
+    por_usuario: dict = {}
+    por_zona: dict = {}
+    por_mes: dict = {}
     for p in pagos:
         m = por_metodo.setdefault(p.metodo_pago, {"metodo": p.metodo_pago, "total": 0.0, "cantidad": 0})
         m["total"] += p.monto
         m["cantidad"] += 1
 
-    por_usuario: dict = {}
-    for p in pagos:
         key = p.registrado_por or 0
         u = por_usuario.setdefault(key, {
             "usuario_id": p.registrado_por,
@@ -801,12 +822,39 @@ def _datos_caja(db: Session, fecha: Optional[date], zona_id: Optional[int]) -> d
         u["total"] += p.monto
         u["cantidad"] += 1
 
+        zid = p.cliente.zona_id if p.cliente else None
+        z = por_zona.setdefault(zid, {
+            "zona_id": zid,
+            "zona_nombre": p.cliente.zona.nombre if p.cliente and p.cliente.zona else "Sin zona",
+            "total": 0.0,
+            "cantidad": 0,
+        })
+        z["total"] += p.monto
+        z["cantidad"] += 1
+
+        mkey = f"{p.fecha_pago.year}-{p.fecha_pago.month:02d}" if p.fecha_pago else "—"
+        mm = por_mes.setdefault(mkey, {"mes": mkey, "total": 0.0, "cantidad": 0})
+        mm["total"] += p.monto
+        mm["cantidad"] += 1
+
+    def _redondear(items):
+        for it in items:
+            it["total"] = round(it["total"], 2)
+        return items
+
+    incluir_detalle = (hasta - desde).days <= _DIAS_CON_DETALLE
+
     return {
-        "fecha": str(fecha),
+        "desde": str(desde),
+        "hasta": str(hasta),
+        "es_un_dia": desde == hasta,
         "total": round(total, 2),
         "cantidad_pagos": len(pagos),
-        "por_metodo": sorted(por_metodo.values(), key=lambda x: -x["total"]),
-        "por_usuario": sorted(por_usuario.values(), key=lambda x: -x["total"]),
+        "incluir_detalle": incluir_detalle,
+        "por_metodo": _redondear(sorted(por_metodo.values(), key=lambda x: -x["total"])),
+        "por_usuario": _redondear(sorted(por_usuario.values(), key=lambda x: -x["total"])),
+        "por_zona": _redondear(sorted(por_zona.values(), key=lambda x: -x["total"])),
+        "por_mes": _redondear(sorted(por_mes.values(), key=lambda x: x["mes"])),
         "pagos": [
             {
                 "id": p.id,
@@ -816,21 +864,28 @@ def _datos_caja(db: Session, fecha: Optional[date], zona_id: Optional[int]) -> d
                 "monto": p.monto,
                 "metodo_pago": p.metodo_pago,
                 "registrado_por": p.registrador.nombre if p.registrador else None,
+                "fecha": str(p.fecha_pago) if p.fecha_pago else None,
                 "hora": p.creado_en.isoformat() if p.creado_en else None,
             }
             for p in pagos
-        ],
+        ] if incluir_detalle else [],
     }
 
 
 @router.get("/reporte-caja")
 def reporte_caja(
-    fecha: date = Query(default=None),
+    desde: date = Query(default=None),
+    hasta: date = Query(default=None),
+    fecha: date = Query(default=None, description="Atajo para un solo día (compatibilidad)"),
     zona_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
 ):
-    return _datos_caja(db, fecha, zona_id)
+    """Caja de un período: día (desde==hasta), mes, año o rango libre. El
+    parámetro `fecha` se mantiene como atajo para un solo día."""
+    if fecha and not desde and not hasta:
+        desde = hasta = fecha
+    return _datos_caja(db, desde, hasta, zona_id)
 
 
 @router.get("/reporte-instalaciones")
@@ -1255,14 +1310,22 @@ def exportar_pagos(
 @router.get("/reporte-caja/exportar")
 def exportar_reporte_caja(
     formato: str = Query("excel", description="excel | pdf"),
-    fecha: date = Query(default=None),
+    desde: date = Query(default=None),
+    hasta: date = Query(default=None),
+    fecha: date = Query(default=None, description="Atajo para un solo día (compatibilidad)"),
     zona_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
 ):
-    """El corte de caja del día, para imprimirlo o archivarlo al cerrar turno."""
-    datos = _datos_caja(db, fecha, zona_id)
+    """La caja del período (día, mes, año o rango), para imprimir o archivar.
+
+    Hasta 31 días lista el detalle pago a pago; en rangos más largos (un año)
+    la tabla pasa a ser el resumen mes a mes, que es lo que se mira ahí."""
+    if fecha and not desde and not hasta:
+        desde = hasta = fecha
+    datos = _datos_caja(db, desde, hasta, zona_id)
     zona = db.get(models.Zona, zona_id) if zona_id else None
+    es_dia = datos["es_un_dia"]
 
     def hora(valor: Optional[str]) -> str:
         if not valor:
@@ -1272,8 +1335,13 @@ def exportar_reporte_caja(
         except ValueError:
             return valor
 
+    def dmy(iso: str) -> str:
+        return datetime.fromisoformat(iso).strftime("%d/%m/%Y")
+
     def importe(total: float, cantidad: int) -> str:
         return f"S/ {total:,.2f}  ({cantidad} pago{'' if cantidad == 1 else 's'})"
+
+    periodo = dmy(datos["desde"]) if es_dia else f"{dmy(datos['desde'])} – {dmy(datos['hasta'])}"
 
     bloques = [
         reportes.Bloque(
@@ -1289,29 +1357,25 @@ def exportar_reporte_caja(
             [(u["nombre"], importe(u["total"], u["cantidad"])) for u in datos["por_usuario"]],
         ),
     ]
+    # El desglose por zona solo aporta cuando no se filtró ya por una zona.
+    if not zona and len(datos["por_zona"]) > 1:
+        bloques.append(reportes.Bloque(
+            "Por zona",
+            [(z["zona_nombre"], importe(z["total"], z["cantidad"])) for z in datos["por_zona"]],
+        ))
 
-    reporte = reportes.Reporte(
-        titulo="Corte de caja del día",
-        archivo=f"corte-caja-{datos['fecha']}",
-        fechar=False,
-        subtitulo=f"{datos['cantidad_pagos']} pago(s) · S/ {datos['total']:,.2f} recaudado",
-        filtros=[
-            f"Fecha: {datetime.fromisoformat(datos['fecha']).strftime('%d/%m/%Y')}",
-            f"Zona: {zona.nombre if zona else 'todas'}",
-        ],
-        generado_por=current_user.nombre,
-        bloques=bloques,
-        columnas=[
-            reportes.Columna("Hora", "texto", 0.6),
-            reportes.Columna("Cliente", "texto", 2.1),
-            reportes.Columna("Zona", "texto", 1.1),
-            reportes.Columna("Método", "texto", 1.0),
-            reportes.Columna("Monto", "dinero", 0.95),
-            reportes.Columna("Cobrado por", "texto", 1.4),
-        ],
-        filas=[
+    if datos["incluir_detalle"]:
+        columnas = [
+            reportes.Columna("Fecha", "texto", 0.7),
+            reportes.Columna("Cliente", "texto", 2.0),
+            reportes.Columna("Zona", "texto", 1.0),
+            reportes.Columna("Método", "texto", 0.95),
+            reportes.Columna("Monto", "dinero", 0.9),
+            reportes.Columna("Cobrado por", "texto", 1.3),
+        ]
+        filas = [
             [
-                hora(p["hora"]),
+                dmy(p["fecha"]) if p["fecha"] else hora(p["hora"]),
                 p["cliente_nombre"] or f"#{p['cliente_id']}",
                 p["zona_nombre"] or "",
                 reportes.METODO_LABEL.get(p["metodo_pago"], str(p["metodo_pago"]).capitalize()),
@@ -1319,8 +1383,32 @@ def exportar_reporte_caja(
                 p["registrado_por"] or "",
             ]
             for p in datos["pagos"]
+        ]
+        totales = ["", f"{datos['cantidad_pagos']} pago(s)", "", "TOTAL", datos["total"], ""]
+    else:
+        # Rango largo (año): la tabla es el resumen mes a mes.
+        columnas = [
+            reportes.Columna("Mes", "texto", 1.6),
+            reportes.Columna("Pagos", "entero", 0.8),
+            reportes.Columna("Total", "dinero", 1.1),
+        ]
+        filas = [[_etiqueta_mes(mm["mes"]), mm["cantidad"], mm["total"]] for mm in datos["por_mes"]]
+        totales = ["TOTAL", datos["cantidad_pagos"], datos["total"]]
+
+    reporte = reportes.Reporte(
+        titulo="Corte de caja del día" if es_dia else "Reporte de caja",
+        archivo=f"caja-{datos['desde']}" if es_dia else f"caja-{datos['desde']}_a_{datos['hasta']}",
+        fechar=False,
+        subtitulo=f"{datos['cantidad_pagos']} pago(s) · S/ {datos['total']:,.2f} recaudado",
+        filtros=[
+            f"Período: {periodo}",
+            f"Zona: {zona.nombre if zona else 'todas'}",
         ],
-        totales=["", f"{datos['cantidad_pagos']} pago(s)", "", "TOTAL", datos["total"], ""],
+        generado_por=current_user.nombre,
+        bloques=bloques,
+        columnas=columnas,
+        filas=filas,
+        totales=totales,
     )
     return _respuesta_reporte(reporte, formato)
 
