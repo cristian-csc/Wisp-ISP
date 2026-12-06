@@ -14,6 +14,7 @@ from .auth import require_roles
 from ..billing import monto_mensual
 from ..config import settings
 from ..mensajeria import cabeceras_bot
+from ..ajustes import bloque_formas_pago
 
 logger = logging.getLogger(__name__)
 
@@ -47,12 +48,6 @@ def _mes_pendiente(cliente_id: int, db: Session) -> str:
     if not pago_ant:
         return f"{MESES[hoy.month - 1]} {hoy.year}"
     return f"{MESES[hoy.month]} {hoy.year}"
-
-
-def _tiendas_text(zona) -> str:
-    if zona and zona.tiendas_pago:
-        return f"🏪 *Tiendas autorizadas:*\n{zona.tiendas_pago}\n"
-    return ""
 
 
 async def wa_request(method: str, path: str, json: dict = None):
@@ -130,10 +125,8 @@ async def aviso_cobro(
         raise HTTPException(status_code=400, detail="Cliente sin número WhatsApp")
 
     plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-    zona = db.query(models.Zona).filter(models.Zona.id == cliente.zona_id).first()
     nombre = cliente.nombre.split()[0]
     mes = _mes_pendiente(cliente_id, db)
-    tiendas = _tiendas_text(zona)
 
     monto = monto_mensual(cliente, plan) if plan else 0
     mensaje = (
@@ -142,10 +135,7 @@ async def aviso_cobro(
         f"📅 Mes: *{mes}*\n"
         f"📦 Plan: {plan.nombre if plan else 'Internet'}\n"
         f"💰 Monto: *S/ {monto:.2f}*\n\n"
-        f"💳 *Formas de pago:*\n"
-        f"📱 *Yape / Plin:* {settings.PHONE_CONTACTO}\n"
-        f"{tiendas}"
-        f"📞 Consultas: {settings.PHONE_CONTACTO}\n\n"
+        f"{bloque_formas_pago(db)}\n\n"
         f"Gracias por confiar en *WISP* 🙏"
     )
 
@@ -203,11 +193,9 @@ async def aviso_corte(
     if not phone:
         raise HTTPException(status_code=400, detail="Cliente sin número WhatsApp")
 
-    zona = db.query(models.Zona).filter(models.Zona.id == cliente.zona_id).first()
     plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
     nombre = cliente.nombre.split()[0]
     mes = _mes_pendiente(cliente_id, db)
-    tiendas = _tiendas_text(zona)
 
     monto = monto_mensual(cliente, plan) if plan else 0
     mensaje = (
@@ -216,9 +204,7 @@ async def aviso_corte(
         f"📅 Mes pendiente: *{mes}*\n"
         f"💰 Monto: *S/ {monto:.2f}*\n\n"
         f"Para evitar el corte pague a la brevedad:\n"
-        f"📱 *Yape / Plin:* {settings.PHONE_CONTACTO}\n"
-        f"{tiendas}"
-        f"📞 *Llamadas:* {settings.PHONE_CONTACTO}\n\n"
+        f"{bloque_formas_pago(db)}\n\n"
         f"_WISP — Internet para todos_ 🌐"
     )
 
@@ -312,11 +298,9 @@ def _personalizar(mensaje: str, cliente: models.Cliente) -> str:
     return mensaje.replace("{nombre}", nombre)
 
 
-def _texto_recordatorio_cobro(cliente: models.Cliente, mes_label: str) -> str:
+def _texto_recordatorio_cobro(cliente: models.Cliente, mes_label: str, bloque_pago: str) -> str:
     plan = cliente.plan
-    zona = cliente.zona
     nombre = cliente.nombre.split()[0] if cliente.nombre else ""
-    tiendas = _tiendas_text(zona)
     monto = monto_mensual(cliente, plan) if plan else 0
     return (
         f"📶 *WISP* — Recordatorio de Pago\n\n"
@@ -324,10 +308,7 @@ def _texto_recordatorio_cobro(cliente: models.Cliente, mes_label: str) -> str:
         f"📅 Mes: *{mes_label}*\n"
         f"📦 Plan: {plan.nombre if plan else 'Internet'}\n"
         f"💰 Monto: *S/ {monto:.2f}*\n\n"
-        f"💳 *Formas de pago:*\n"
-        f"📱 *Yape / Plin:* {settings.PHONE_CONTACTO}\n"
-        f"{tiendas}"
-        f"📞 Consultas: {settings.PHONE_CONTACTO}\n\n"
+        f"{bloque_pago}\n\n"
         f"¡Gracias por su pago! 🙏 — *WISP*"
     )
 
@@ -347,6 +328,9 @@ async def _ejecutar_mensaje_masivo(mensaje_masivo_id: int):
             models.MensajeMasivoEnvio.estado == models.EstadoEnvioMasivo.pendiente,
         ).all()
 
+        # El bloque de formas de pago es igual para todos: se arma una vez.
+        bloque_pago = bloque_formas_pago(db)
+
         for i, envio in enumerate(envios):
             db.refresh(campania)
             if campania.estado == models.EstadoMensajeMasivo.cancelado:
@@ -359,7 +343,7 @@ async def _ejecutar_mensaje_masivo(mensaje_masivo_id: int):
                     raise ValueError("Cliente sin número de WhatsApp")
                 if campania.plantilla_nombre == "recordatorio_cobros":
                     mes_label = (campania.meta or {}).get("mes_label", "")
-                    texto = _texto_recordatorio_cobro(cliente, mes_label)
+                    texto = _texto_recordatorio_cobro(cliente, mes_label, bloque_pago)
                 else:
                     texto = _personalizar(campania.mensaje, cliente)
                 await wa_request("POST", "/send", {"phone": phone, "message": texto})

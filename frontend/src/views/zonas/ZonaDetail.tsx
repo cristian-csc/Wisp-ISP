@@ -181,7 +181,6 @@ const ZonaDetail = () => {
   const [editandoZona, setEditandoZona] = useState(false);
   const [editZonaNombre, setEditZonaNombre] = useState('');
   const [editZonaDescripcion, setEditZonaDescripcion] = useState('');
-  const [editZonaTiendas, setEditZonaTiendas] = useState('');
   const [editZonaCosto, setEditZonaCosto] = useState('0');
   const [editZonaIpLan, setEditZonaIpLan] = useState('');
   const [editZonaUsuarioMikrotik, setEditZonaUsuarioMikrotik] = useState('');
@@ -260,7 +259,6 @@ const ZonaDetail = () => {
     if (!zona) return;
     setEditZonaNombre(zona.nombre);
     setEditZonaDescripcion(zona.descripcion ?? '');
-    setEditZonaTiendas(zona.tiendas_pago ?? '');
     setEditZonaCosto(String(zona.costo_instalacion ?? 0));
     setEditZonaIpLan(zona.ip_lan ?? '');
     setEditZonaUsuarioMikrotik(zona.usuario_mikrotik ?? '');
@@ -295,7 +293,6 @@ const ZonaDetail = () => {
       await updateZonaDatos(Number(id), {
         nombre: editZonaNombre.trim(),
         descripcion: editZonaDescripcion.trim() || undefined,
-        tiendas_pago: editZonaTiendas.trim() || undefined,
         costo_instalacion: costo,
         ip_lan: editZonaIpLan.trim() || undefined,
         usuario_mikrotik: editZonaUsuarioMikrotik.trim() || undefined,
@@ -1264,14 +1261,6 @@ const ZonaDetail = () => {
                 id="editZonaDescripcion"
                 value={editZonaDescripcion}
                 onChange={(e) => setEditZonaDescripcion(e.target.value)}
-              />
-            </FormField>
-            <FormField label="Tiendas de pago" htmlFor="editZonaTiendas" wide hint="Una por línea.">
-              <Textarea
-                id="editZonaTiendas"
-                placeholder="Una por línea"
-                value={editZonaTiendas}
-                onChange={(e) => setEditZonaTiendas(e.target.value)}
               />
             </FormField>
             <FormField

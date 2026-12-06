@@ -21,6 +21,7 @@ from .auth import (
 from ..config import settings
 from .. import mensajeria
 from ..mensajeria import cabeceras_bot
+from ..ajustes import bloque_formas_pago
 from ..billing import monto_mensual, detalle_monto
 from ..facturacion import (
     con_dia, dia_de_pago, primer_vencimiento, sumar_meses,
@@ -1925,11 +1926,9 @@ def cortar_cliente(db: Session, cliente: models.Cliente, motivo: str, usuario_id
     phone = cliente.telefono_whatsapp or cliente.telefono
     if phone:
         plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-        zona = db.query(models.Zona).filter(models.Zona.id == cliente.zona_id).first()
         nombre = cliente.nombre.split()[0]
         hoy = date.today()
         mes_label = f"{MESES[hoy.month]} {hoy.year}"
-        tiendas = f"🏪 *Tiendas autorizadas:*\n{zona.tiendas_pago}\n" if zona and zona.tiendas_pago else ""
         monto = monto_mensual(cliente, plan) if plan else 0
         _etq = lineas.etiqueta(cliente.linea)
         linea_txt = f"📍 *{_etq.capitalize()}* ({cliente.usuario_pppoe})\n" if _etq else ""
@@ -1940,9 +1939,7 @@ def cortar_cliente(db: Session, cliente: models.Cliente, motivo: str, usuario_id
             f"📅 Mes pendiente: *{mes_label}*\n"
             f"💰 Monto: *S/ {monto:.2f}*\n\n"
             f"Para reactivar su servicio:\n"
-            f"📱 *Yape / Plin:* {settings.PHONE_CONTACTO}\n"
-            f"{tiendas}"
-            f"📞 *Llamadas:* {settings.PHONE_CONTACTO}\n\n"
+            f"{bloque_formas_pago(db)}\n\n"
             f"_WISP — Internet para todos_ 🌐"
         )
         _wa_send(phone, msg)
@@ -2111,7 +2108,7 @@ def reactivar_servicio(
         elif debe_pendiente:
             cierre = (
                 f"⚠️ Aún tienes un pago pendiente — regulariza pronto para evitar un nuevo corte.\n"
-                f"📱 *Yape / Plin:* {settings.PHONE_CONTACTO}"
+                f"{bloque_formas_pago(db)}"
             )
         else:
             cierre = "¡Gracias por su pago! 🙏"

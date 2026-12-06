@@ -14,6 +14,7 @@ from . import models
 from .billing import monto_mensual
 from .config import settings
 from .mensajeria import cabeceras_bot
+from .ajustes import bloque_formas_pago
 from . import lineas
 from .database import SessionLocal
 
@@ -45,6 +46,10 @@ async def job_recordatorio_preventivo(dias_antes: int = 3):
             ~models.Cliente.id.in_(pagaron),
         ).all()
 
+        # El bloque de formas de pago es el mismo para todos: se arma una vez,
+        # no una consulta a la base por cada cliente.
+        bloque_pago = bloque_formas_pago(db)
+
         enviados = 0
         # Pausa entre mensajes: mandarlos de corrido es la forma más rápida de
         # que WhatsApp tome el número por spam y lo bloquee. Es la misma espera
@@ -54,9 +59,7 @@ async def job_recordatorio_preventivo(dias_antes: int = 3):
         for i, cliente in enumerate(clientes):
             phone = cliente.telefono_whatsapp or cliente.telefono
             plan = cliente.plan
-            zona = cliente.zona
             nombre = cliente.nombre.split()[0]
-            tiendas = f"🏪 *Tiendas autorizadas:*\n{zona.tiendas_pago}\n" if zona and zona.tiendas_pago else ""
             monto = monto_mensual(cliente, plan) if plan else 0
 
             # Cada línea vence por su cuenta y se cobra por separado, así que
@@ -72,10 +75,7 @@ async def job_recordatorio_preventivo(dias_antes: int = 3):
                 f"({fecha_objetivo.strftime('%d/%m/%Y')}).\n\n"
                 f"📦 Plan: {plan.nombre if plan else 'Internet'}\n"
                 f"💰 Monto: *S/ {monto:.2f}*\n\n"
-                f"💳 *Formas de pago:*\n"
-                f"📱 *Yape / Plin:* {settings.PHONE_CONTACTO}\n"
-                f"{tiendas}"
-                f"📞 Consultas: {settings.PHONE_CONTACTO}\n\n"
+                f"{bloque_pago}\n\n"
                 f"¡Gracias por su pago! 🙏 — *WISP*"
             )
             try:

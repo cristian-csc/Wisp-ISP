@@ -38,6 +38,7 @@ import {
 } from 'src/lib/whatsapp';
 import { listZonas, type Zona } from 'src/lib/zonas';
 import { getMe } from 'src/lib/api';
+import { getFormasPago, saveFormasPago } from 'src/lib/ajustes';
 
 const ESTADOS_DISPONIBLES: { value: string; label: string }[] = [
   { value: 'activo', label: 'Activos' },
@@ -197,6 +198,14 @@ const ConfiguracionWhatsapp = () => {
   const [enviandoCobros, setEnviandoCobros] = useState(false);
   const [errorCobros, setErrorCobros] = useState<string | null>(null);
 
+  // Formas de pago: el texto (Yapes, tienda, consultas) que sale en todos los
+  // mensajes. Se guarda en la base; aquí solo se edita.
+  const [formasPago, setFormasPago] = useState('');
+  const [formasPagoGuardado, setFormasPagoGuardado] = useState('');
+  const [cargandoPago, setCargandoPago] = useState(true);
+  const [guardandoPago, setGuardandoPago] = useState(false);
+  const [pagoOk, setPagoOk] = useState(false);
+
   async function poll() {
     const s = await getWhatsappStatus().catch(() => null);
     setStatus(s);
@@ -245,6 +254,36 @@ const ConfiguracionWhatsapp = () => {
     if (esAdmin) reloadCampanias();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [esAdmin]);
+
+  // El texto de formas de pago también es de administrador.
+  useEffect(() => {
+    if (!esAdmin) return;
+    setCargandoPago(true);
+    getFormasPago()
+      .then((t) => {
+        setFormasPago(t);
+        setFormasPagoGuardado(t);
+      })
+      .catch(() => {})
+      .finally(() => setCargandoPago(false));
+  }, [esAdmin]);
+
+  async function handleGuardarFormasPago() {
+    if (guardandoPago) return;
+    setGuardandoPago(true);
+    setPagoOk(false);
+    try {
+      const t = await saveFormasPago(formasPago);
+      setFormasPago(t);
+      setFormasPagoGuardado(t);
+      setPagoOk(true);
+      setTimeout(() => setPagoOk(false), 2500);
+    } catch {
+      /* el botón vuelve a habilitarse; el admin puede reintentar */
+    } finally {
+      setGuardandoPago(false);
+    }
+  }
 
   useEffect(() => {
     if (!esAdmin) return;
@@ -373,6 +412,65 @@ const ConfiguracionWhatsapp = () => {
           cliente ve únicamente la vinculación (QR/estado) de arriba. */}
       {esAdmin && (
         <>
+      {/* Formas de pago — el texto editable que sale en todos los mensajes */}
+      <SectionCard
+        titulo="Formas de pago"
+        icono="tabler:cash"
+        descripcion="Este texto sale tal cual en los mensajes de cobro, aviso y corte. Pon aquí tus Yapes, la tienda y el número de consultas."
+      >
+        <div className="grid grid-cols-1 gap-x-6 gap-y-5 lg:grid-cols-4">
+          <div className="flex flex-col gap-4 lg:col-span-3">
+            <div className="flex items-start gap-2.5 rounded-xl bg-surface-2 px-3.5 py-3">
+              <Icon icon="tabler:info-circle" width={16} className="mt-0.5 shrink-0 text-muted-foreground" />
+              <p className="text-xs text-muted-foreground">
+                El título <span className="font-semibold">“💳 Formas de pago:”</span> lo agrega el
+                sistema solo — no lo escribas aquí para que no salga duplicado. Si algún día cambia
+                un Yape o la dirección, lo editas aquí y listo, sin tocar nada más.
+              </p>
+            </div>
+            <FormField
+              label="Texto de formas de pago"
+              icon="tabler:message-dollar"
+              htmlFor="formasPago"
+              hint="Ej.: 📱 Yape IZIZ: 9XXXXXXXX · 📱 Yape WISP: 9YYYYYYYY · 🏪 Pagar en: Jr. San Martín Nro 726 · 📞 Consultas: 9ZZZZZZZZ (una por línea)"
+            >
+              <Textarea
+                id="formasPago"
+                value={formasPago}
+                onChange={(e) => {
+                  setFormasPago(e.target.value);
+                  setPagoOk(false);
+                }}
+                placeholder={cargandoPago ? 'Cargando…' : 'Escribe aquí tus formas de pago…'}
+                disabled={cargandoPago}
+                className="min-h-40"
+              />
+            </FormField>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                onClick={handleGuardarFormasPago}
+                disabled={guardandoPago || cargandoPago || formasPago === formasPagoGuardado}
+              >
+                <Icon icon={guardandoPago ? 'tabler:loader-2' : 'tabler:device-floppy'} width={16} className={guardandoPago ? 'animate-spin' : undefined} />
+                {guardandoPago ? 'Guardando…' : 'Guardar'}
+              </Button>
+              {pagoOk && (
+                <span className="flex items-center gap-1 text-sm font-medium text-success">
+                  <Icon icon="tabler:check" width={16} />
+                  Guardado
+                </span>
+              )}
+              {formasPago !== formasPagoGuardado && !guardandoPago && (
+                <span className="text-xs text-muted-foreground">Hay cambios sin guardar.</span>
+              )}
+            </div>
+          </div>
+          <div className="lg:col-span-1">
+            <VistaPreviaWhatsapp mensaje={`💳 *Formas de pago:*\n${formasPago}`} />
+          </div>
+        </div>
+      </SectionCard>
+
       {/* Recordatorio de pago a morosos */}
       <CardBox className="overflow-hidden border-l-4 border-l-warning !p-0">
         <div className="flex flex-wrap items-center justify-between gap-4 p-5">

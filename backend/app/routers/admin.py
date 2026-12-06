@@ -9,12 +9,39 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy.engine.url import make_url
+from sqlalchemy.orm import Session
 
 from ..config import settings
+from ..database import get_db
 from .auth import get_current_user, require_roles
-from .. import models
+from .. import models, schemas, ajustes
 
 router = APIRouter()
+
+
+# ── Formas de pago (texto editable de los mensajes de WhatsApp) ───────────────
+# Vive en la tabla `configuracion`, no en el .env, para que el admin cambie los
+# Yapes y la tienda desde el panel sin tocar codigo. Solo admin: cambia lo que
+# se le dice a TODA la cartera. El encabezado "💳 Formas de pago:" lo pone el
+# sistema al enviar; aqui se guarda solo el contenido.
+
+@router.get("/formas-pago", response_model=schemas.FormasPagoOut)
+def obtener_formas_pago(
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
+):
+    return {"texto": ajustes.obtener(db, ajustes.CLAVE_FORMAS_PAGO, "")}
+
+
+@router.put("/formas-pago", response_model=schemas.FormasPagoOut)
+def guardar_formas_pago(
+    data: schemas.FormasPagoUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(models.RolUsuario.admin)),
+):
+    texto = (data.texto or "").strip()
+    ajustes.guardar(db, ajustes.CLAVE_FORMAS_PAGO, texto)
+    return {"texto": texto}
 
 
 # Los respaldos nuevos se llaman "wisp_...". Los anteriores se llamaban

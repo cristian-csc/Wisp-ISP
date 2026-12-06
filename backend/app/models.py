@@ -1009,3 +1009,18 @@ class BitacoraAcceso(Base):
     creado_en = Column(DateTime(timezone=True), server_default=func.now())
 
     usuario = relationship("Usuario", foreign_keys=[usuario_id])
+
+
+class Configuracion(Base):
+    """Ajustes del sistema editables desde el panel, en clave -> valor.
+
+    Para datos que cambian con el tiempo sin que deban tocar codigo: hoy, el
+    bloque de "Formas de pago" (Yapes, tienda, consultas) que sale en todos los
+    mensajes de WhatsApp. Antes ese texto se armaba en el codigo con un unico
+    numero del .env, asi que cambiarlo o tener dos Yapes obligaba a editar y
+    volver a desplegar. Guardado aqui, el admin lo edita desde Configuracion.
+    """
+    __tablename__ = "configuracion"
+
+    clave = Column(String(50), primary_key=True)
+    valor = Column(Text)

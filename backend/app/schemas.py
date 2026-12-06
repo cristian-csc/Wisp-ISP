@@ -1601,3 +1601,15 @@ class ReporteUnidadMes(BaseModel):
     modelo: Optional[str] = None
     total: float
     recargas: int
+
+
+class FormasPagoOut(BaseModel):
+    """El texto de 'Formas de pago' que sale en los mensajes de WhatsApp."""
+    texto: str
+
+
+class FormasPagoUpdate(BaseModel):
+    # Tope alineado con ajustes.MAX_FORMAS_PAGO. Largo de sobra para dos o tres
+    # Yapes, la tienda y la linea de consultas; el tope evita pegar algo enorme
+    # que luego viaja en cada mensaje.
+    texto: str = Field(default="", max_length=1500)
