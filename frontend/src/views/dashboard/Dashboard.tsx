@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { Icon } from '@iconify/react';
 import CardBox from 'src/components/shared/CardBox';
 import SectionCard from 'src/components/shared/SectionCard';
@@ -70,7 +70,7 @@ const Dashboard = () => {
 
   // Lo que ve cada rol sale del menú: si a este rol se le esconde "Pagos", el
   // dashboard tampoco le muestra importes ni lo enlaza ahí.
-  useMisModulos();
+  const { modulos: misModulos, cargando: cargandoModulos } = useMisModulos();
   const rol = usuario?.rol;
   const vePagos = puedeVerUrl('/pagos', rol);
   const veGastos = puedeVerUrl('/gastos', rol);
@@ -135,6 +135,15 @@ const Dashboard = () => {
       visible: veZonas,
     },
   ].filter((x) => x.visible);
+
+  // El dashboard es solo del administrador. A un rol que ya no lo tiene (p. ej.
+  // atención al cliente, al que se le quitó en Roles y módulos) no se le muestra
+  // un tablero vacío: se le lleva a su primera pantalla. Todos los hooks de
+  // arriba ya corrieron, así que esta salida temprana no rompe las reglas de hooks.
+  if (!cargandoModulos && !misModulos.some((m) => m.clave === 'panel.dashboard')) {
+    const primera = misModulos.find((m) => m.ruta && m.ruta !== '/dashboard')?.ruta;
+    return <Navigate to={primera ?? '/perfil'} replace />;
+  }
 
   return (
     <div className="flex flex-col gap-5">

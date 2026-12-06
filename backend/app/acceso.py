@@ -339,9 +339,16 @@ def permite_lectura(es_superadmin: bool, modulos: set, metodo: str, ruta: str) -
 # hay un administrador cerca. El envío masivo sigue siendo solo del admin (sus
 # endpoints lo exigen con require_roles), así que delegar el módulo no entrega
 # el poder de escribirle a toda la cartera.
-SOLO_ADMINISTRADOR = _m("panel.usuarios", "panel.roles", "panel.modulos_padre")
+#
+# panel.dashboard es SOLO del administrador: tiene las cifras del negocio
+# (ingresos, cartera, activaciones) y no es para atención al cliente ni para un
+# rol delegado. Por eso va en SOLO_ADMINISTRADOR y NO en DELEGABLES. Así, en
+# Roles y módulos se puede quitar a cualquier rol que no sea admin, y no se le
+# puede volver a dar. Ver permisos._es_fijo: deja de ser "pantalla de inicio
+# fija" para quien no puede tenerlo.
+SOLO_ADMINISTRADOR = _m("panel.usuarios", "panel.roles", "panel.modulos_padre", "panel.dashboard")
 DELEGABLES = _m(
-    "panel.dashboard", "panel.gastos", "panel.planes", "panel.cajas_nap",
+    "panel.gastos", "panel.planes", "panel.cajas_nap",
     "panel.jornadas", "panel.reporte_caja", "panel.clientes_pendientes",
     "panel.materiales", "panel.unidades", "panel.combustible",
 )

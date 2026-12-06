@@ -47,9 +47,13 @@ def _disponible_para(rol: models.Rol, modulo: models.Modulo) -> bool:
 
 
 def _es_fijo(rol: models.Rol, modulo: models.Modulo) -> bool:
-    """Módulos que este rol no puede perder."""
+    """Módulos que este rol no puede perder.
+
+    El dashboard es la pantalla de inicio, pero solo es fijo para quien puede
+    tenerlo (el administrador). Como ahora es un módulo solo de admin, para los
+    demás roles deja de ser fijo y se puede quitar en Roles y módulos."""
     if modulo.clave == MODULO_DE_INICIO:
-        return True
+        return _disponible_para(rol, modulo)
     return rol.es_superadmin and modulo.clave == MODULO_INTOCABLE
 
 
@@ -95,7 +99,7 @@ def _por_que_no_puede_cambiar(
                 return f"La barra de la app admite {MAXIMO_EN_BARRA} módulos. Quita uno antes de agregar otro."
         return None
 
-    if modulo.clave == MODULO_DE_INICIO:
+    if modulo.clave == MODULO_DE_INICIO and _disponible_para(rol, modulo):
         return f"«{modulo.nombre}» es la pantalla de inicio y no se puede quitar."
     if _es_fijo(rol, modulo):
         return f"El {rol.nombre} necesita «{modulo.nombre}» para poder corregir los permisos."
@@ -224,8 +228,11 @@ def crear_rol(
     )
     db.add(rol)
     db.flush()
+    # El dashboard es solo del admin: solo se asigna de arranque a un rol que
+    # pueda tenerlo. Un rol nuevo que no sea admin empieza sin módulos y el
+    # administrador le da los suyos en Roles y módulos.
     inicio = db.query(models.Modulo).filter(models.Modulo.clave == MODULO_DE_INICIO).first()
-    if inicio is not None:
+    if inicio is not None and _disponible_para(rol, inicio):
         db.add(models.RolModulo(rol_id=rol.id, modulo_id=inicio.id, orden=1))
     db.commit()
     db.refresh(rol)
