@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { View, ActivityIndicator, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, TouchableOpacity, Text, Linking, Alert } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -72,6 +72,25 @@ export default function MapaInfraestructura({
     [mufas, cajas, clientePin?.lat, clientePin?.lng, clientePin?.nombre, cobertura, radioM],
   );
 
+  // "Cómo llegar": abre la navegación con voz y flechas de Google Maps o Waze
+  // hacia la casa del cliente, usando la ubicación actual como punto de partida.
+  // Son enlaces https, así que funcionan tenga o no la app instalada (si no la
+  // tiene, abre la versión web). Nosotros no dibujamos la ruta: guiar hasta la
+  // puerta se lo dejamos a la app de mapas, que el técnico ya conoce.
+  function comoLlegar() {
+    if (!clientePin) return;
+    const { lat, lng } = clientePin;
+    const google = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+    const waze = `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+    const abrir = (url: string) =>
+      Linking.openURL(url).catch(() => Alert.alert('No se pudo abrir', 'Instala Google Maps o Waze para usar la navegación.'));
+    Alert.alert('Cómo llegar', `Navegar hasta la casa de ${clientePin.nombre}`, [
+      { text: 'Google Maps', onPress: () => abrir(google) },
+      { text: 'Waze', onPress: () => abrir(waze) },
+      { text: 'Cancelar', style: 'cancel' },
+    ]);
+  }
+
   if (loading) {
     return (
       <ActivityIndicator
@@ -96,6 +115,12 @@ export default function MapaInfraestructura({
       >
         <Ionicons name="locate" size={20} color={COLORS.mutedForeground} />
       </TouchableOpacity>
+      {clientePin && (
+        <TouchableOpacity style={s.comoLlegarBtn} onPress={comoLlegar} activeOpacity={0.85}>
+          <Ionicons name="navigate" size={18} color="#fff" />
+          <Text style={s.comoLlegarTxt}>Cómo llegar</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -107,4 +132,11 @@ const s = StyleSheet.create({
     backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center',
     shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 6, elevation: 5,
   },
+  comoLlegarBtn: {
+    position: 'absolute', right: 16, bottom: 24, height: 44, borderRadius: 22,
+    paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: COLORS.primary,
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, elevation: 5,
+  },
+  comoLlegarTxt: { color: '#fff', fontWeight: '700', fontSize: 14 },
 });
