@@ -51,6 +51,7 @@ import {
   getCompromisosVigentes,
   type ClienteConCompromiso,
   descargarReportePagos,
+  etiquetaMes,
   type Pago,
   type EstadoPago,
   type ClienteCortado,
@@ -1007,13 +1008,13 @@ const Pagos = () => {
                       {p.cliente?.nombre ?? `#${p.cliente_id}`}
                     </button>
                   </TableCell>
-                  <TableCell className="text-sm">{p.mes_pagado}</TableCell>
+                  <TableCell className="text-sm">{etiquetaMes(p.mes_pagado)}</TableCell>
                   <TableCell className="text-sm">S/ {p.monto.toFixed(2)}</TableCell>
                   <TableCell className="text-sm capitalize">{p.metodo_pago}</TableCell>
                   <TableCell>
                     <Badge className={`${ESTADO_BADGE[p.estado]} rounded-md`}>{ESTADO_LABEL[p.estado]}</Badge>
                   </TableCell>
-                  <TableCell className="text-sm">{p.fecha_pago}</TableCell>
+                  <TableCell className="text-sm">{fechaCorta(p.fecha_pago)}</TableCell>
                   <TableCell>
                     {p.ruta_comprobante ? (
                       <Button
