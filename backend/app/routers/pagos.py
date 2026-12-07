@@ -860,6 +860,7 @@ def _datos_caja(
                 "id": p.id,
                 "cliente_id": p.cliente_id,
                 "cliente_nombre": p.cliente.nombre if p.cliente else None,
+                "cliente_dni": p.cliente.dni if p.cliente else None,
                 "zona_nombre": p.cliente.zona.nombre if p.cliente and p.cliente.zona else None,
                 "monto": p.monto,
                 "metodo_pago": p.metodo_pago,

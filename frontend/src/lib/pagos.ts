@@ -197,6 +197,7 @@ export type ReporteCajaPago = {
   id: number;
   cliente_id: number;
   cliente_nombre: string | null;
+  cliente_dni: string | null;
   zona_nombre: string | null;
   monto: number;
   metodo_pago: string;

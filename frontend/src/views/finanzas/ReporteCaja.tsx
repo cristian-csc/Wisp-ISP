@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '@iconify/react';
+import CardBox from 'src/components/shared/CardBox';
 import SectionCard from 'src/components/shared/SectionCard';
-import StatCard from 'src/components/shared/StatCard';
 import EmptyState from 'src/components/shared/EmptyState';
+import Pagination from 'src/components/shared/Pagination';
+import SearchInput from 'src/components/shared/SearchInput';
+import StatusBadge from 'src/components/shared/StatusBadge';
 import { Input } from 'src/components/ui/input';
 import {
   Select,
@@ -41,6 +44,8 @@ const METODO_LABEL: Record<string, string> = {
   yape: 'Yape',
   plin: 'Plin',
   transferencia: 'Transferencia',
+  deposito: 'Depósito',
+  otro: 'Otro',
 };
 
 const METODO_COLOR: Record<string, string> = {
@@ -50,10 +55,24 @@ const METODO_COLOR: Record<string, string> = {
   transferencia: 'bg-primary',
 };
 
+const METODO_ICONO: Record<string, string> = {
+  efectivo: 'tabler:cash',
+  yape: 'tabler:device-mobile',
+  plin: 'tabler:device-mobile',
+  transferencia: 'tabler:building-bank',
+  deposito: 'tabler:building-bank',
+  otro: 'tabler:dots',
+};
+
 function capitalizar(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+function metodoLabel(m: string) {
+  return METODO_LABEL[m] ?? capitalizar(m);
+}
+
+/** Una barra horizontal compacta: etiqueta, sub-etiqueta, importe y proporción. */
 function BarraFila({ label, sublabel, valor, max, color }: {
   label: string; sublabel?: string; valor: number; max: number; color: string;
 }) {
@@ -74,8 +93,20 @@ function BarraFila({ label, sublabel, valor, max, color }: {
   );
 }
 
-const hoy = new Date();
-const hoyStr = hoy.toISOString().split('T')[0];
+/** Columna de estadística con su chip de título, igual en las tres. */
+function ColumnaStat({ titulo, icono, vacio, hayDatos, children }: {
+  titulo: string; icono: string; vacio: string; hayDatos: boolean; children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <span className="mb-3 inline-flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-1.5 text-sm font-semibold">
+        <Icon icon={icono} width={16} className="text-muted-foreground" />
+        {titulo}
+      </span>
+      {hayDatos ? children : <EmptyState icono="tabler:chart-bar-off" titulo={vacio} />}
+    </div>
+  );
+}
 
 type ModoPeriodo = 'dia' | 'mes' | 'anio' | 'rango';
 const MODOS: { value: ModoPeriodo; label: string }[] = [
@@ -84,10 +115,10 @@ const MODOS: { value: ModoPeriodo; label: string }[] = [
   { value: 'anio', label: 'Año' },
   { value: 'rango', label: 'Rango' },
 ];
+const POR_PAGINA = [10, 20, 50];
 
 function ultimoDiaMes(anio: string, mes: string): string {
-  const d = new Date(Number(anio), Number(mes), 0).getDate();
-  return String(d).padStart(2, '0');
+  return String(new Date(Number(anio), Number(mes), 0).getDate()).padStart(2, '0');
 }
 
 function etiquetaMesKey(mkey: string): string {
@@ -99,12 +130,15 @@ function fechaCorta(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
+const hoy = new Date();
+const hoyStr = hoy.toISOString().split('T')[0];
+
 const ReporteCajaView = () => {
   const [zonas, setZonas] = useState<Zona[]>([]);
   const [zona, setZona] = useState('todas');
   const [caja, setCaja] = useState<ReporteCaja | null>(null);
 
-  // Selector de período: un solo lugar para día, mes, año o rango libre.
+  // Selector de período: un solo panel para día, mes, año o rango.
   const [modo, setModo] = useState<ModoPeriodo>('dia');
   const [fecha, setFecha] = useState(hoyStr);
   const [pMes, setPMes] = useState(String(hoy.getMonth() + 1).padStart(2, '0'));
@@ -112,10 +146,18 @@ const ReporteCajaView = () => {
   const [rDesde, setRDesde] = useState(hoyStr);
   const [rHasta, setRHasta] = useState(hoyStr);
 
+  // Filtros de la tabla de detalle (refinan los pagos ya cargados del período).
+  const [buscar, setBuscar] = useState('');
+  const [fMetodo, setFMetodo] = useState('todos');
+  const [fZona, setFZona] = useState('todas');
+  const [fResp, setFResp] = useState('todos');
+  const [porPagina, setPorPagina] = useState(10);
+  const [pagina, setPagina] = useState(1);
+
   // Bloque de abajo (recaudación mensual por zona), independiente del selector.
   const [mesSel, setMesSel] = useState(String(hoy.getMonth() + 1).padStart(2, '0'));
   const [anioSel, setAnioSel] = useState(String(hoy.getFullYear()));
-  const [porZona, setPorZona] = useState<ReporteZona[]>([]);
+  const [porZonaMes, setPorZonaMes] = useState<ReporteZona[]>([]);
 
   const anios = Array.from({ length: 6 }, (_, i) => String(hoy.getFullYear() - i));
 
@@ -133,61 +175,90 @@ const ReporteCajaView = () => {
     return capitalizar(new Date(`${fecha}T00:00:00`).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' }));
   }, [modo, fecha, pMes, pAnio, rDesde, rHasta]);
 
+  const rangoValido = desde <= hasta;
+
   useEffect(() => {
     listZonas().then(setZonas);
   }, []);
 
   useEffect(() => {
+    if (!rangoValido) return;
     getReporteCaja(desde, hasta, zona === 'todas' ? undefined : Number(zona)).then(setCaja);
-  }, [desde, hasta, zona]);
+  }, [desde, hasta, zona, rangoValido]);
 
   useEffect(() => {
-    getReporteMensualZonas(`${anioSel}-${mesSel}`).then(setPorZona);
+    getReporteMensualZonas(`${anioSel}-${mesSel}`).then(setPorZonaMes);
   }, [mesSel, anioSel]);
+
+  // Al cambiar de período o de filtro, volver a la primera página.
+  useEffect(() => {
+    setPagina(1);
+  }, [desde, hasta, zona, buscar, fMetodo, fZona, fResp, porPagina]);
+
+  const pagos = caja?.pagos ?? [];
+
+  const metodosEnDatos = useMemo(() => Array.from(new Set(pagos.map((p) => p.metodo_pago))), [pagos]);
+  const zonasEnDatos = useMemo(
+    () => Array.from(new Set(pagos.map((p) => p.zona_nombre).filter((z): z is string => !!z))),
+    [pagos],
+  );
+  const respEnDatos = useMemo(
+    () => Array.from(new Set(pagos.map((p) => p.registrado_por).filter((r): r is string => !!r))),
+    [pagos],
+  );
+
+  const pagosFiltrados = useMemo(() => {
+    const q = buscar.trim().toLowerCase();
+    return pagos.filter((p) =>
+      (!q || (p.cliente_nombre?.toLowerCase().includes(q)) || (p.cliente_dni?.toLowerCase().includes(q))) &&
+      (fMetodo === 'todos' || p.metodo_pago === fMetodo) &&
+      (fZona === 'todas' || p.zona_nombre === fZona) &&
+      (fResp === 'todos' || p.registrado_por === fResp),
+    );
+  }, [pagos, buscar, fMetodo, fZona, fResp]);
+
+  const totalFiltrados = pagosFiltrados.length;
+  const totalPaginas = Math.max(1, Math.ceil(totalFiltrados / porPagina));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const inicio = (paginaSegura - 1) * porPagina;
+  const pagosPagina = pagosFiltrados.slice(inicio, inicio + porPagina);
+  const resumenPag = totalFiltrados === 0
+    ? 'Sin pagos'
+    : `Mostrando ${inicio + 1}–${Math.min(inicio + porPagina, totalFiltrados)} de ${totalFiltrados} pagos`;
 
   const maxMetodo = Math.max(1, ...(caja?.por_metodo.map((m) => m.total) ?? [0]));
   const maxUsuario = Math.max(1, ...(caja?.por_usuario.map((u) => u.total) ?? [0]));
   const maxZonaCaja = Math.max(1, ...(caja?.por_zona.map((z) => z.total) ?? [0]));
-  const maxMesCaja = Math.max(1, ...(caja?.por_mes.map((m) => m.total) ?? [0]));
-  const maxZona = Math.max(1, ...porZona.map((z) => z.total));
-  const totalMesZonas = porZona.reduce((n, z) => n + z.total, 0);
+  const maxMes = Math.max(1, ...(caja?.por_mes.map((m) => m.total) ?? [0]));
+  const maxZonaMes = Math.max(1, ...porZonaMes.map((z) => z.total));
+  const totalMesZonas = porZonaMes.reduce((n, z) => n + z.total, 0);
 
-  const mostrarPorZona = zona === 'todas' && (caja?.por_zona.length ?? 0) > 1;
-  const mostrarPorMes = !caja?.es_un_dia && (caja?.por_mes.length ?? 0) > 1;
+  const esDia = caja?.es_un_dia ?? (desde === hasta);
+  const hayDetalle = caja?.incluir_detalle ?? false;
+
+  const btnModo = (activo: boolean) =>
+    `transition-ui rounded-md px-3 py-1.5 text-sm font-medium ${
+      activo ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'
+    }`;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-lightprimary">
-            <Icon icon="tabler:report-money" width={22} className="text-primary" />
-          </span>
-          <div>
-            <h1 className="text-2xl">Reporte de Caja</h1>
-            <p className="text-sm text-muted-foreground">Caja por día, mes, año o rango — y recaudación mensual por zona</p>
-          </div>
+    <div className="flex flex-col gap-5">
+      {/* ── Encabezado ── */}
+      <div className="flex items-center gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-lightprimary">
+          <Icon icon="tabler:report-money" width={22} className="text-primary" />
+        </span>
+        <div>
+          <h1 className="text-2xl">Reporte de Caja</h1>
+          <p className="text-sm text-muted-foreground">Caja por día, mes, año o rango — y recaudación mensual por zona</p>
         </div>
-        <Link
-          to="/finanzas/reporte-instalaciones"
-          className="transition-ui inline-flex items-center gap-2 rounded-lg border border-ld px-3 py-2 text-sm hover:border-primary/40 hover:text-primary"
-        >
-          <Icon icon="tabler:tool" width={17} />
-          Ingresos por instalación
-        </Link>
       </div>
 
-      {/* ── Selector de período: Día / Mes / Año / Rango ── */}
+      {/* ── Selector de período + acciones ── */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex rounded-lg border border-ld p-0.5">
           {MODOS.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              onClick={() => setModo(m.value)}
-              className={`transition-ui rounded-md px-3 py-1.5 text-sm font-medium ${
-                modo === m.value ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
+            <button key={m.value} type="button" onClick={() => setModo(m.value)} className={btnModo(modo === m.value)}>
               {m.label}
             </button>
           ))}
@@ -230,168 +301,226 @@ const ReporteCajaView = () => {
           </SelectContent>
         </Select>
 
-        <BotonDescargarReporte
-          titulo="Caja de este período"
-          onDescargar={(formato) =>
-            descargarReporteCaja(formato, desde, hasta, zona === 'todas' ? undefined : Number(zona))
-          }
-        />
+        <div className="ms-auto flex flex-wrap items-center gap-2">
+          <BotonDescargarReporte
+            titulo="Caja de este período"
+            onDescargar={(formato) =>
+              descargarReporteCaja(formato, desde, hasta, zona === 'todas' ? undefined : Number(zona))
+            }
+          />
+          <Link
+            to="/finanzas/reporte-instalaciones"
+            className="transition-ui inline-flex items-center gap-2 rounded-lg border border-ld px-3 py-2 text-sm hover:border-primary/40 hover:text-primary"
+          >
+            <Icon icon="tabler:tool" width={17} />
+            Ingresos por instalación
+          </Link>
+        </div>
       </div>
 
-      {/* ── Caja del período ── */}
-      <SectionCard
-        titulo={caja?.es_un_dia ? 'Corte de caja del día' : 'Caja del período'}
-        icono="tabler:cash-banknote"
-        descripcion={periodoLabel}
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-          <StatCard icono="tabler:cash" etiqueta="Total recaudado" valor={`S/ ${(caja?.total ?? 0).toFixed(2)}`} tono="success" />
-          <StatCard icono="tabler:receipt" etiqueta="Pagos registrados" valor={caja?.cantidad_pagos ?? 0} tono="primary" />
+      {!rangoValido && (
+        <CardBox className="p-4">
+          <p className="flex items-center gap-2 text-sm text-error">
+            <Icon icon="tabler:alert-triangle" width={18} />
+            La fecha inicial no puede ser posterior a la final.
+          </p>
+        </CardBox>
+      )}
+
+      {/* ── Caja del período: resumen + 3 columnas de estadística ── */}
+      <CardBox className="overflow-hidden !p-0">
+        <div className="flex flex-wrap items-stretch gap-4 border-b border-ld p-5">
+          <div className="flex min-w-[12rem] items-center gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-lightprimary">
+              <Icon icon="tabler:cash-banknote" width={21} className="text-primary" />
+            </span>
+            <div>
+              <p className="text-base font-semibold leading-tight">Caja del período</p>
+              <p className="text-sm text-muted-foreground">{periodoLabel}</p>
+            </div>
+          </div>
+          <div className="flex flex-1 min-w-[12rem] items-center gap-3 rounded-xl bg-surface-2 px-4 py-3">
+            <Icon icon="tabler:cash" width={22} className="shrink-0 text-success" />
+            <div>
+              <p className="text-xs text-muted-foreground">Total recaudado</p>
+              <p className="text-2xl font-bold leading-tight">S/ {(caja?.total ?? 0).toFixed(2)}</p>
+            </div>
+          </div>
+          <div className="flex flex-1 min-w-[12rem] items-center gap-3 rounded-xl bg-surface-2 px-4 py-3">
+            <Icon icon="tabler:receipt" width={22} className="shrink-0 text-primary" />
+            <div>
+              <p className="text-xs text-muted-foreground">Pagos registrados</p>
+              <p className="text-2xl font-bold leading-tight">{caja?.cantidad_pagos ?? 0}</p>
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Por método de pago</h4>
-            {(!caja || caja.por_metodo.length === 0) ? (
-              <EmptyState icono="tabler:credit-card-off" titulo="Sin pagos en este período" />
-            ) : (
-              caja.por_metodo.map((m) => (
-                <BarraFila
-                  key={m.metodo}
-                  label={METODO_LABEL[m.metodo] ?? capitalizar(m.metodo)}
-                  sublabel={`${m.cantidad} pago${m.cantidad === 1 ? '' : 's'}`}
-                  valor={m.total}
-                  max={maxMetodo}
-                  color={METODO_COLOR[m.metodo] ?? 'bg-muted-foreground'}
-                />
-              ))
-            )}
-          </div>
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 p-5 lg:grid-cols-3">
+          <ColumnaStat titulo="Por método de pago" icono="tabler:credit-card" vacio="Sin pagos" hayDatos={(caja?.por_metodo.length ?? 0) > 0}>
+            {caja?.por_metodo.map((m) => (
+              <BarraFila
+                key={m.metodo}
+                label={metodoLabel(m.metodo)}
+                sublabel={`${m.cantidad} pago${m.cantidad === 1 ? '' : 's'}`}
+                valor={m.total}
+                max={maxMetodo}
+                color={METODO_COLOR[m.metodo] ?? 'bg-muted-foreground'}
+              />
+            ))}
+          </ColumnaStat>
 
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Quién cobró</h4>
-            {(!caja || caja.por_usuario.length === 0) ? (
-              <EmptyState icono="tabler:user-off" titulo="Sin pagos en este período" />
-            ) : (
-              caja.por_usuario.map((u) => (
-                <BarraFila
-                  key={u.usuario_id ?? 0}
-                  label={u.nombre}
-                  sublabel={u.rol ? ROL_LABEL[u.rol] ?? u.rol : undefined}
-                  valor={u.total}
-                  max={maxUsuario}
-                  color="bg-secondary"
-                />
-              ))
-            )}
-          </div>
+          <ColumnaStat titulo="Quién cobró" icono="tabler:user" vacio="Sin pagos" hayDatos={(caja?.por_usuario.length ?? 0) > 0}>
+            {caja?.por_usuario.map((u) => (
+              <BarraFila
+                key={u.usuario_id ?? 0}
+                label={u.nombre}
+                sublabel={u.rol ? ROL_LABEL[u.rol] ?? u.rol : undefined}
+                valor={u.total}
+                max={maxUsuario}
+                color="bg-secondary"
+              />
+            ))}
+          </ColumnaStat>
 
-          {mostrarPorMes && (
-            <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Mes a mes</h4>
-              {caja?.por_mes.map((m) => (
-                <BarraFila
-                  key={m.mes}
-                  label={etiquetaMesKey(m.mes)}
-                  sublabel={`${m.cantidad} pago${m.cantidad === 1 ? '' : 's'}`}
-                  valor={m.total}
-                  max={maxMesCaja}
-                  color="bg-info"
-                />
-              ))}
-            </div>
-          )}
-
-          {mostrarPorZona && (
-            <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Por zona</h4>
-              {caja?.por_zona.map((z) => (
-                <BarraFila
-                  key={z.zona_id ?? 0}
-                  label={z.zona_nombre}
-                  sublabel={`${z.cantidad} pago${z.cantidad === 1 ? '' : 's'}`}
-                  valor={z.total}
-                  max={maxZonaCaja}
-                  color="bg-primary"
-                />
-              ))}
-            </div>
-          )}
+          <ColumnaStat titulo="Por zona" icono="tabler:map-pin" vacio="Sin pagos" hayDatos={(caja?.por_zona.length ?? 0) > 0}>
+            {caja?.por_zona.map((z) => (
+              <BarraFila
+                key={z.zona_id ?? 0}
+                label={z.zona_nombre}
+                sublabel={`${z.cantidad} pago${z.cantidad === 1 ? '' : 's'}`}
+                valor={z.total}
+                max={maxZonaCaja}
+                color="bg-primary"
+              />
+            ))}
+          </ColumnaStat>
         </div>
-      </SectionCard>
+      </CardBox>
 
-      <SectionCard
-        titulo={caja?.incluir_detalle ? 'Detalle de pagos' : 'Resumen mes a mes'}
-        icono="tabler:list-details"
-        descripcion={caja?.incluir_detalle ? undefined : 'El período es largo; se muestra el resumen por mes en vez del detalle pago a pago.'}
-        sinRelleno
-      >
-        {caja?.incluir_detalle !== false ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{caja?.es_un_dia ? 'Hora' : 'Fecha'}</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Zona</TableHead>
-                <TableHead>Método</TableHead>
-                <TableHead>Monto</TableHead>
-                <TableHead>Registrado por</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(!caja || caja.pagos.length === 0) && (
-                <TableRow>
-                  <TableCell colSpan={6} className="p-0">
-                    <EmptyState icono="tabler:receipt-off" titulo="Sin pagos registrados en este período" />
-                  </TableCell>
-                </TableRow>
-              )}
-              {caja?.pagos.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell className="text-sm">
-                    {caja.es_un_dia
-                      ? (p.hora ? new Date(p.hora).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '—')
-                      : (p.fecha ? fechaCorta(p.fecha) : '—')}
-                  </TableCell>
-                  <TableCell className="text-sm">{p.cliente_nombre ?? `#${p.cliente_id}`}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{p.zona_nombre ?? '—'}</TableCell>
-                  <TableCell className="text-sm">{METODO_LABEL[p.metodo_pago] ?? capitalizar(p.metodo_pago)}</TableCell>
-                  <TableCell className="text-sm font-medium">S/ {p.monto.toFixed(2)}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{p.registrado_por ?? '—'}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Mes</TableHead>
-                <TableHead>Pagos</TableHead>
-                <TableHead>Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {caja.por_mes.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={3} className="p-0">
-                    <EmptyState icono="tabler:receipt-off" titulo="Sin pagos en este período" />
-                  </TableCell>
-                </TableRow>
-              )}
-              {caja.por_mes.map((m) => (
-                <TableRow key={m.mes}>
-                  <TableCell className="text-sm">{etiquetaMesKey(m.mes)}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{m.cantidad}</TableCell>
-                  <TableCell className="text-sm font-medium">S/ {m.total.toFixed(2)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </SectionCard>
+      {/* ── Detalle de pagos (día/mes/rango corto) o Resumen mes a mes (año/rango largo) ── */}
+      {hayDetalle ? (
+        <SectionCard titulo="Detalle de pagos" icono="tabler:list-details" sinRelleno>
+          <div className="flex flex-col gap-4 px-5 pb-5">
+            {/* Filtros de la tabla */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SearchInput value={buscar} onChange={setBuscar} placeholder="Buscar por cliente o DNI…" className="w-full sm:w-64" />
+              <Select value={fMetodo} onValueChange={setFMetodo}>
+                <SelectTrigger className="w-40"><SelectValue placeholder="Método" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Método: Todos</SelectItem>
+                  {metodosEnDatos.map((m) => <SelectItem key={m} value={m}>{metodoLabel(m)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={fZona} onValueChange={setFZona}>
+                <SelectTrigger className="w-40"><SelectValue placeholder="Zona" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">Zona: Todas</SelectItem>
+                  {zonasEnDatos.map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={fResp} onValueChange={setFResp}>
+                <SelectTrigger className="w-48"><SelectValue placeholder="Responsable" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Responsable: Todos</SelectItem>
+                  {respEnDatos.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-ld px-3 py-2 text-sm text-muted-foreground">
+                <Icon icon="tabler:calendar" width={15} />
+                {esDia ? fechaCorta(desde) : `${fechaCorta(desde)} – ${fechaCorta(hasta)}`}
+              </span>
+              <Select value={String(porPagina)} onValueChange={(v) => setPorPagina(Number(v))}>
+                <SelectTrigger className="ms-auto w-36"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {POR_PAGINA.map((n) => <SelectItem key={n} value={String(n)}>{n} por página</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
 
-      {/* ── Recaudación mensual por zona ── */}
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Fecha</TableHead>
+                    <TableHead>Hora</TableHead>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Zona</TableHead>
+                    <TableHead>Método</TableHead>
+                    <TableHead>Monto</TableHead>
+                    <TableHead>Registrado por</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead className="text-end">Acciones</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {totalFiltrados === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={9} className="p-0">
+                        <EmptyState icono="tabler:receipt-off" titulo="Sin pagos para estos filtros" />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {pagosPagina.map((p) => (
+                    <TableRow key={p.id} className="hover:bg-muted/30">
+                      <TableCell className="whitespace-nowrap text-sm">{p.fecha ? fechaCorta(p.fecha) : '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                        {p.hora ? new Date(p.hora).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                      </TableCell>
+                      <TableCell className="text-sm">{p.cliente_nombre ?? `#${p.cliente_id}`}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{p.zona_nombre ?? '—'}</TableCell>
+                      <TableCell className="text-sm">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-2">
+                            <Icon icon={METODO_ICONO[p.metodo_pago] ?? 'tabler:coin'} width={14} className="text-muted-foreground" />
+                          </span>
+                          {metodoLabel(p.metodo_pago)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-sm font-semibold">S/ {p.monto.toFixed(2)}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{p.registrado_por ?? '—'}</TableCell>
+                      <TableCell><StatusBadge estado="pagado" /></TableCell>
+                      <TableCell className="text-end">
+                        <Link
+                          to={`/clientes/${p.cliente_id}`}
+                          aria-label="Ver cliente"
+                          className="transition-ui inline-grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary"
+                        >
+                          <Icon icon="tabler:dots" width={18} />
+                        </Link>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            <Pagination pagina={paginaSegura} totalPaginas={totalPaginas} onCambiar={setPagina} resumen={resumenPag} />
+          </div>
+        </SectionCard>
+      ) : (
+        <SectionCard
+          titulo="Resumen mes a mes"
+          icono="tabler:calendar-stats"
+          descripcion="El período es largo; se muestra el resumen por mes en vez del detalle pago a pago."
+        >
+          {(caja?.por_mes.length ?? 0) === 0 ? (
+            <EmptyState icono="tabler:receipt-off" titulo="Sin pagos en este período" />
+          ) : (
+            caja?.por_mes.map((m) => (
+              <BarraFila
+                key={m.mes}
+                label={etiquetaMesKey(m.mes)}
+                sublabel={`${m.cantidad} pago${m.cantidad === 1 ? '' : 's'}`}
+                valor={m.total}
+                max={maxMes}
+                color="bg-info"
+              />
+            ))
+          )}
+        </SectionCard>
+      )}
+
+      {/* ── Recaudación mensual por zona (análisis independiente) ── */}
       <SectionCard
         titulo="Recaudación mensual por zona"
         icono="tabler:chart-bar"
@@ -407,9 +536,7 @@ const ReporteCajaView = () => {
             <Select value={anioSel} onValueChange={setAnioSel}>
               <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {Array.from({ length: 4 }, (_, i) => String(hoy.getFullYear() - i)).map((a) => (
-                  <SelectItem key={a} value={a}>{a}</SelectItem>
-                ))}
+                {anios.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
               </SelectContent>
             </Select>
             <BotonDescargarReporte
@@ -419,16 +546,16 @@ const ReporteCajaView = () => {
           </>
         }
       >
-        {porZona.length === 0 ? (
+        {porZonaMes.length === 0 ? (
           <EmptyState icono="tabler:map-off" titulo="Sin pagos registrados este mes" />
         ) : (
-          porZona.map((z) => (
+          porZonaMes.map((z) => (
             <BarraFila
               key={z.zona_id}
               label={z.zona_nombre}
               sublabel={`${z.cantidad_pagos} pagos · ${z.clientes_distintos} clientes`}
               valor={z.total}
-              max={maxZona}
+              max={maxZonaMes}
               color="bg-primary"
             />
           ))
