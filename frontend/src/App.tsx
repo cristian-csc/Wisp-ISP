@@ -32,6 +32,7 @@ import Perfil from 'src/views/perfil/Perfil';
 import Jornadas from 'src/views/jornadas/Jornadas';
 import Unidades from 'src/views/flota/Unidades';
 import Combustible from 'src/views/flota/Combustible';
+import GastosFlota from 'src/views/flota/Gastos';
 import { isAuthenticated } from 'src/lib/api';
 import Login from 'src/views/auth/Login';
 
@@ -107,6 +108,7 @@ function App() {
             <Route path="/jornadas" element={<Jornadas />} />
             <Route path="/unidades" element={<Unidades />} />
             <Route path="/combustible" element={<Combustible />} />
+            <Route path="/gastos-vehiculo" element={<GastosFlota />} />
             <Route path="/perfil" element={<Perfil />} />
           </Route>
 

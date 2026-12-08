@@ -106,3 +106,99 @@ export async function getReporteCombustible(mes: string): Promise<ReporteUnidad[
   const { data } = await api.get('/combustible/reporte', { params: { mes } });
   return data;
 }
+
+// ── Gastos de flota (aceite, taller, llantas, repuestos, otro) ─────────────────
+
+export type TipoGasto = 'aceite' | 'taller' | 'llantas' | 'repuestos' | 'otro';
+
+export const TIPO_GASTO_LABEL: Record<TipoGasto, string> = {
+  aceite: 'Cambio de aceite',
+  taller: 'Taller mecánico',
+  llantas: 'Llantas / parchado',
+  repuestos: 'Repuestos',
+  otro: 'Otro',
+};
+
+export const TIPO_GASTO_ICONO: Record<TipoGasto, string> = {
+  aceite: 'solar:oil-linear',
+  taller: 'solar:wrench-linear',
+  llantas: 'solar:wheel-angle-linear',
+  repuestos: 'solar:settings-linear',
+  otro: 'solar:box-linear',
+};
+
+export type GastoVehiculo = {
+  id: number;
+  unidad_id: number;
+  tipo: TipoGasto;
+  monto: number;
+  fecha: string;
+  descripcion: string | null;
+  tiene_foto_boleta: boolean;
+  registrado_por: number | null;
+  creado_en: string;
+  unidad_placa: string | null;
+  registrado_por_nombre: string | null;
+};
+
+export type GastosPage = {
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+  items: GastoVehiculo[];
+};
+
+export async function listGastos(params?: {
+  page?: number;
+  per_page?: number;
+  mes?: string;
+  unidad_id?: number;
+  tipo?: TipoGasto;
+}): Promise<GastosPage> {
+  const { data } = await api.get('/gastos-vehiculo', { params });
+  return data;
+}
+
+export async function crearGasto(input: {
+  unidad_id: number;
+  tipo: TipoGasto;
+  monto: number;
+  descripcion?: string;
+  foto?: File | null;
+}): Promise<GastoVehiculo> {
+  const fd = new FormData();
+  fd.append('unidad_id', String(input.unidad_id));
+  fd.append('tipo', input.tipo);
+  fd.append('monto', String(input.monto));
+  if (input.descripcion) fd.append('descripcion', input.descripcion);
+  if (input.foto) fd.append('foto_boleta', input.foto);
+  const { data } = await api.post('/gastos-vehiculo', fd);
+  return data;
+}
+
+export async function eliminarGasto(id: number): Promise<void> {
+  await api.delete(`/gastos-vehiculo/${id}`);
+}
+
+export async function getGastoFotoBlobUrl(id: number): Promise<string> {
+  const { data } = await api.get(`/gastos-vehiculo/${id}/foto-boleta`, { responseType: 'blob' });
+  return URL.createObjectURL(data);
+}
+
+export type ReporteFlotaUnidad = {
+  unidad_id: number;
+  placa: string;
+  marca: string | null;
+  modelo: string | null;
+  combustible: number;
+  gastos: number;
+  por_tipo: { tipo: TipoGasto; total: number }[];
+  total: number;
+};
+
+/** Gasto total por unidad en el mes: combustible + gastos, con el desglose. */
+export async function getReporteFlota(mes: string): Promise<ReporteFlotaUnidad[]> {
+  const { data } = await api.get('/gastos-vehiculo/reporte-flota', { params: { mes } });
+  return data;
+}

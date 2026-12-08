@@ -179,6 +179,13 @@ const SidebarContent: MenuItem[] = [
         url: '/combustible',
         roles: ['admin'],
       },
+      {
+        name: 'Gastos',
+        icon: 'solar:wrench-linear',
+        id: uniqueId(),
+        url: '/gastos-vehiculo',
+        roles: ['admin'],
+      },
     ],
   },
   {
