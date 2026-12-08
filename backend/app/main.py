@@ -14,6 +14,7 @@ from .routers import (
     clientes, zonas, pagos, gastos, auth, whatsapp, dashboard, planes, admin,
     cliente_app, cajas_nap, onus, averias, ordenes_retiro, evidencias, mufas,
     jornadas, consultas, permisos, materiales, unidades, combustible,
+    gastos_vehiculo,
 )
 
 
@@ -114,6 +115,7 @@ montar(permisos.router, prefix="/api/permisos", tags=["Roles y módulos"])
 montar(materiales.router, prefix="/api/materiales", tags=["Materiales"])
 montar(unidades.router, prefix="/api/unidades", tags=["Unidades"])
 montar(combustible.router, prefix="/api/combustible", tags=["Combustible"])
+montar(gastos_vehiculo.router, prefix="/api/gastos-vehiculo", tags=["Gastos de flota"])
 
 
 @app.get("/api/health")

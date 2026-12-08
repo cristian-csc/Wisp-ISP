@@ -956,6 +956,7 @@ class Unidad(Base):
     registrado_por = Column(Integer, ForeignKey("usuarios.id"))
 
     recargas = relationship("RecargaCombustible", back_populates="unidad")
+    gastos = relationship("GastoVehiculo", back_populates="unidad")
 
 
 class RecargaCombustible(Base):
@@ -973,6 +974,31 @@ class RecargaCombustible(Base):
     creado_en = Column(DateTime(timezone=True), server_default=func.now())
 
     unidad = relationship("Unidad", back_populates="recargas")
+
+
+class GastoVehiculo(Base):
+    """Gastos de la unidad que NO son combustible: cambio de aceite, taller
+    mecánico, llantas/parchado, repuestos y otros. El combustible sigue en su
+    propia tabla (RecargaCombustible) sin tocar; esto lo complementa.
+
+    Lo registra el personal de campo desde la app o gerencia desde el panel.
+    La foto de la boleta es opcional (a veces el llantero o un repuesto no da
+    comprobante)."""
+    __tablename__ = "gastos_vehiculo"
+
+    id = Column(Integer, primary_key=True, index=True)
+    unidad_id = Column(Integer, ForeignKey("unidades.id"), nullable=False, index=True)
+    # aceite | taller | llantas | repuestos | otro (validado en el router).
+    tipo = Column(String(20), nullable=False, index=True)
+    monto = Column(Float, nullable=False)
+    # Fecha del gasto (se fija en el servidor con hora de Lima al registrar).
+    fecha = Column(Date, nullable=False, index=True)
+    descripcion = Column(Text)
+    foto_boleta_ruta = Column(String(500))
+    registrado_por = Column(Integer, ForeignKey("usuarios.id"), index=True)
+    creado_en = Column(DateTime(timezone=True), server_default=func.now())
+
+    unidad = relationship("Unidad", back_populates="gastos")
 
 
 class BitacoraAcceso(Base):

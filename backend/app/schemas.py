@@ -1603,6 +1603,43 @@ class ReporteUnidadMes(BaseModel):
     recargas: int
 
 
+# ── Gastos de flota (aceite, taller, llantas, repuestos, otro) ─────────────────
+
+class GastoVehiculoOut(BaseModel):
+    id: int
+    unidad_id: int
+    tipo: str
+    monto: float
+    fecha: date
+    descripcion: Optional[str] = None
+    tiene_foto_boleta: bool = False
+    registrado_por: Optional[int] = None
+    creado_en: datetime
+    # Se llenan en el router para la tabla del admin (no son columnas del gasto).
+    unidad_placa: Optional[str] = None
+    registrado_por_nombre: Optional[str] = None
+    class Config:
+        from_attributes = True
+
+
+class GastoTipoTotal(BaseModel):
+    tipo: str
+    total: float
+
+
+class ReporteFlotaUnidad(BaseModel):
+    """Gasto total de una unidad en el mes: combustible + gastos, con el
+    desglose por tipo de gasto y el gran total."""
+    unidad_id: int
+    placa: str
+    marca: Optional[str] = None
+    modelo: Optional[str] = None
+    combustible: float
+    gastos: float
+    por_tipo: List[GastoTipoTotal]
+    total: float
+
+
 class FormasPagoOut(BaseModel):
     """El texto de 'Formas de pago' que sale en los mensajes de WhatsApp."""
     texto: str

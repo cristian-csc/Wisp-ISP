@@ -83,6 +83,10 @@ _VER_FLOTA = _usar(_m("panel.unidades", "panel.combustible"), CAMPO)
 # Registrar una carga. TECNICO_APP y no CAMPO a proposito: las vendedoras de
 # campo no cargan combustible, y eso ya lo decia require_roles() del router.
 _CARGAR_COMBUSTIBLE = _usar(_m("panel.combustible"), TECNICO_APP)
+# Gastos de flota (aceite, taller, llantas, repuestos). El admin los ve y
+# gestiona con su módulo del panel; el técnico los registra desde la app.
+_GASTOS_VEH = _delegar("panel.gastos_vehiculo")
+_REGISTRAR_GASTO_VEH = _usar(_m("panel.gastos_vehiculo"), TECNICO_APP)
 
 # Endpoints protegidos con require_roles().
 REGLAS: dict[tuple[str, str], Regla] = {
@@ -131,6 +135,12 @@ REGLAS: dict[tuple[str, str], Regla] = {
     ("GET", "/api/combustible/{recarga_id}/foto-surtidor"): _COMBUSTIBLE,
     ("GET", "/api/combustible/{recarga_id}/foto-boleta"): _COMBUSTIBLE,
     ("DELETE", "/api/combustible/{recarga_id}"): _COMBUSTIBLE,
+
+    ("POST", "/api/gastos-vehiculo"): _REGISTRAR_GASTO_VEH,
+    ("GET", "/api/gastos-vehiculo"): _GASTOS_VEH,
+    ("GET", "/api/gastos-vehiculo/reporte-flota"): _GASTOS_VEH,
+    ("GET", "/api/gastos-vehiculo/{gasto_id}/foto-boleta"): _GASTOS_VEH,
+    ("DELETE", "/api/gastos-vehiculo/{gasto_id}"): _GASTOS_VEH,
 
     ("GET", "/api/gastos"): _GASTOS,
     ("POST", "/api/gastos"): _GASTOS,
@@ -351,6 +361,7 @@ DELEGABLES = _m(
     "panel.gastos", "panel.planes", "panel.cajas_nap",
     "panel.jornadas", "panel.reporte_caja", "panel.clientes_pendientes",
     "panel.materiales", "panel.unidades", "panel.combustible",
+    "panel.gastos_vehiculo",
 )
 APP_CLIENTE = _m("movil.inicio", "movil.pagos", "movil.perfil")
 
