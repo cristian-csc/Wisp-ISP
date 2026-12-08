@@ -31,6 +31,7 @@ export default function TecnicoLayout() {
       <Stack.Screen name="nuevo-cliente" options={{ title: 'Nuevo Cliente', headerLeft: () => null, headerRight: () => <BotonCuenta /> }} />
       <Stack.Screen name="cuenta" options={{ title: 'Mi cuenta' }} />
       <Stack.Screen name="combustible" options={{ title: 'Cargar combustible' }} />
+      <Stack.Screen name="gasto-vehiculo" options={{ title: 'Registrar gasto de flota' }} />
       {/* La misma pantalla sirve las dos listas; el título lo pone ella según
           el modo, por eso aquí no se fija uno fijo. */}
       <Stack.Screen name="instalaciones" options={{ title: 'Mis instalaciones' }} />

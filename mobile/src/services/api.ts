@@ -925,3 +925,36 @@ export async function registrarRecargaCombustible(params: {
     throw new Error(err.detail ?? `Error ${res.status}`);
   }
 }
+
+export type TipoGastoVehiculo = 'aceite' | 'taller' | 'llantas' | 'repuestos' | 'otro';
+
+/** Registra un gasto de la unidad que NO es combustible (aceite, taller,
+ *  llantas, repuestos, otro). La foto de la boleta es opcional. Va como
+ *  multipart, igual que la recarga de combustible. */
+export async function registrarGastoVehiculo(params: {
+  unidadId: number;
+  tipo: TipoGastoVehiculo;
+  monto: number;
+  descripcion?: string;
+  fotoUri?: string | null;
+}): Promise<void> {
+  const token = await getToken();
+  const fd = new FormData();
+  fd.append('unidad_id', String(params.unidadId));
+  fd.append('tipo', params.tipo);
+  fd.append('monto', String(params.monto));
+  if (params.descripcion) fd.append('descripcion', params.descripcion);
+  if (params.fotoUri) {
+    fd.append('foto_boleta', { uri: params.fotoUri, name: 'boleta.jpg', type: 'image/jpeg' } as any);
+  }
+
+  const res = await fetch(`${BASE_URL}/gastos-vehiculo`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: fd,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Error de red' }));
+    throw new Error(err.detail ?? `Error ${res.status}`);
+  }
+}

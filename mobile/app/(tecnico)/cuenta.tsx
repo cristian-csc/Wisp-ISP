@@ -63,6 +63,17 @@ export default function TecnicoCuentaScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.mutedForeground} />
         </TouchableOpacity>
+
+        <TouchableOpacity style={s.statCard} onPress={() => router.push('/(tecnico)/gasto-vehiculo' as any)} activeOpacity={0.8}>
+          <View style={[s.statIcon, { backgroundColor: COLORS.lightbrand }]}>
+            <Ionicons name="construct-outline" size={20} color={COLORS.brand} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.statValue}>Registrar gasto de flota</Text>
+            <Text style={s.statLabel}>Aceite, taller, llantas o repuestos</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.mutedForeground} />
+        </TouchableOpacity>
       </CuentaScreen>
     </View>
   );
