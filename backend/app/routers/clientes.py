@@ -1955,7 +1955,7 @@ def cortar_cliente(db: Session, cliente: models.Cliente, motivo: str, usuario_id
             lista = _lista_corte(db, cliente.zona_id)
             cmds.append(
                 f'/ip firewall address-list add list=\"{lista}\" '
-                f'address={ip_safe} comment="{user}"'
+                f'address={ip_safe} comment="{_ros_str(cliente.nombre)}"'
             )
         cmds.append(f'/ppp active remove [find name="{user}"]')
         mt_result = _mikrotik_exec(wg_ip, cmds)
@@ -2040,7 +2040,7 @@ def pausar_servicio(
             lista = _lista_corte(db, cliente.zona_id)
             cmds.append(
                 f'/ip firewall address-list add list=\"{lista}\" '
-                f'address={ip_safe} comment="{user}"'
+                f'address={ip_safe} comment="{_ros_str(cliente.nombre)}"'
             )
         cmds.append(f'/ppp active remove [find name="{user}"]')
         mt_result = _mikrotik_exec(wg_ip, cmds)
@@ -2049,6 +2049,29 @@ def pausar_servicio(
 
 
 # ── Reactivar servicio + MikroTik ─────────────────────────────────────────────
+
+def reactivar_en_mikrotik(db: Session, cliente: models.Cliente) -> dict:
+    """Saca al cliente de la lista de corte del firewall para que vuelva a
+    navegar. Es el reverso exacto del corte: quita la IP de la lista, y el
+    PPPoE se reconecta solo porque el secret nunca se borró.
+
+    Lo usan el endpoint /reactivar, el compromiso de pago y el registro de un
+    pago real (para que pagar devuelva el internet, no solo marque 'activo' en
+    la base). Nunca lanza excepción: si el MikroTik está caído, el cambio en
+    base ya quedó hecho y esto solo informa que no se pudo tocar el router."""
+    wg_ip = _get_wg_ip(db, cliente.zona_id)
+    if wg_ip and cliente.ip_estatica:
+        ip_safe = _validate_ip(cliente.ip_estatica)
+        lista = _lista_corte(db, cliente.zona_id)
+        cmd = (
+            f'/ip firewall address-list remove '
+            f'[find where list=\"{lista}\" address={ip_safe}]'
+        )
+        return _mikrotik_exec(wg_ip, [cmd])
+    if wg_ip:
+        return {"ok": True}  # Sin IP estática no hay nada que remover
+    return {"ok": False}
+
 
 @router.post("/{cliente_id}/reactivar")
 def reactivar_servicio(
@@ -2085,18 +2108,7 @@ def reactivar_servicio(
     db.commit()
 
     # Desbloquear en MikroTik
-    mt_result = {"ok": False}
-    wg_ip = _get_wg_ip(db, cliente.zona_id)
-    if wg_ip and cliente.ip_estatica:
-        ip_safe = _validate_ip(cliente.ip_estatica)
-        lista = _lista_corte(db, cliente.zona_id)
-        cmd = (
-            f'/ip firewall address-list remove '
-            f'[find where list=\"{lista}\" address={ip_safe}]'
-        )
-        mt_result = _mikrotik_exec(wg_ip, [cmd])
-    elif wg_ip:
-        mt_result = {"ok": True}  # Sin IP estática no hay nada que remover
+    mt_result = reactivar_en_mikrotik(db, cliente)
 
     # WhatsApp automático
     phone = cliente.telefono_whatsapp or cliente.telefono

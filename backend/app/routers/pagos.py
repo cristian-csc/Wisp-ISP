@@ -16,6 +16,7 @@ import logging
 from ..database import get_db
 from .. import models, schemas
 from .auth import get_current_user, require_roles
+from .clientes import reactivar_en_mikrotik
 from ..config import settings
 from ..lineas import etiqueta as etiqueta_linea
 from ..facturacion import dia_de_pago, con_dia, primer_vencimiento
@@ -508,7 +509,13 @@ def create_pago(
     pago = pagos[0]
 
     # Solo reactivar si es un pago real (no corte_temporal)
+    # Se recuerda para, DESPUÉS del commit, sacarlo también de la lista de
+    # corte del MikroTik: marcar 'activo' en la base no le devuelve el internet
+    # por sí solo si su IP sigue en la address-list que lo redirige a la página
+    # de pago.
+    fue_reactivado = False
     if data.estado == models.EstadoPago.pagado and cliente.estado == models.EstadoCliente.suspendido:
+        fue_reactivado = True
         cliente.estado = models.EstadoCliente.activo
         historial = models.Historial(
             cliente_id=cliente.id,
@@ -588,6 +595,19 @@ def create_pago(
         raise
     db.refresh(pago)
     db.refresh(cliente)
+
+    # Pagar devuelve el internet: si este pago reactivó a un suspendido, hay
+    # que sacarlo de la lista de corte del MikroTik. Va después del commit (el
+    # pago ya quedó guardado) y nunca tumba la respuesta: si el router está
+    # caído, el pago igual quedó registrado y se puede reactivar a mano.
+    if fue_reactivado:
+        try:
+            reactivar_en_mikrotik(db, cliente)
+        except Exception as e:
+            logger.warning(
+                "Pago %d: no se pudo sacar al cliente %d de la lista de corte: %s",
+                pago.id, cliente.id, e,
+            )
 
     # Notificación WhatsApp — no bloqueante, falla silenciosa
     # El recibo se arma una sola vez: sirve para el PDF y para el mensaje
