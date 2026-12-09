@@ -13,7 +13,7 @@ from .tiempo import ahora_utc
 from . import models
 from .billing import monto_mensual
 from .config import settings
-from .mensajeria import cabeceras_bot
+from .mensajeria import cabeceras_bot, nombre_cliente
 from .ajustes import bloque_formas_pago
 from . import lineas
 from .database import SessionLocal
@@ -59,7 +59,7 @@ async def job_recordatorio_preventivo(dias_antes: int = 3):
         for i, cliente in enumerate(clientes):
             phone = cliente.telefono_whatsapp or cliente.telefono
             plan = cliente.plan
-            nombre = cliente.nombre.split()[0]
+            nombre = nombre_cliente(cliente)
             monto = monto_mensual(cliente, plan) if plan else 0
 
             # Cada línea vence por su cuenta y se cobra por separado, así que

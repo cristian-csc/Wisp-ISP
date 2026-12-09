@@ -57,6 +57,18 @@ def telefono_de(cliente) -> str:
     return (getattr(cliente, "telefono_whatsapp", None) or getattr(cliente, "telefono", None) or "").strip()
 
 
+def nombre_cliente(cliente, defecto: str = "") -> str:
+    """El nombre con el que se saluda al cliente en los mensajes.
+
+    Antes cada módulo hacía `cliente.nombre.split()[0]`, que tomaba solo la
+    primera palabra y dejaba fuera los apellidos ("Hola JUAN"). El dueño pidió
+    que aparezca el nombre completo tal como está registrado ("Hola JUAN CARLOS
+    MAMANI QUISPE"). Como el nombre vive en una sola columna, el nombre completo
+    es la única forma segura de incluir los apellidos sin adivinar cuál es cuál.
+    """
+    return (getattr(cliente, "nombre", "") or "").strip() or defecto
+
+
 def enviar_texto(phone: str, mensaje: str, timeout: float = 15) -> tuple[bool, str]:
     """Manda un mensaje de texto. Devuelve (ok, detalle)."""
     if not phone:

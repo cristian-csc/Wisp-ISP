@@ -9,7 +9,7 @@ from ..tiempo import ahora_utc
 from ..database import get_db
 from .. import models, schemas
 from ..config import settings
-from ..mensajeria import contacto_empresa, enviar_texto, telefono_de, oculta
+from ..mensajeria import contacto_empresa, enviar_texto, telefono_de, oculta, nombre_cliente
 from .auth import get_current_user, require_roles
 
 logger = logging.getLogger(__name__)
@@ -141,7 +141,7 @@ def asignar_orden_retiro(
 def _mensaje_despedida(cliente: models.Cliente) -> str:
     """Lo que se le escribe al cliente cuando se le recoge el equipo: un
     agradecimiento y la puerta abierta, sin pedirle nada."""
-    nombre = cliente.nombre.split()[0].title() if cliente.nombre else "vecino"
+    nombre = nombre_cliente(cliente, "vecino").title()
     lineas = [
         f"*{nombre}*, gracias por la confianza \U0001F64C",
         "",

@@ -13,7 +13,7 @@ from .. import models, schemas
 from .auth import require_roles
 from ..billing import monto_mensual
 from ..config import settings
-from ..mensajeria import cabeceras_bot
+from ..mensajeria import cabeceras_bot, nombre_cliente
 from ..ajustes import bloque_formas_pago
 
 logger = logging.getLogger(__name__)
@@ -125,7 +125,7 @@ async def aviso_cobro(
         raise HTTPException(status_code=400, detail="Cliente sin número WhatsApp")
 
     plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-    nombre = cliente.nombre.split()[0]
+    nombre = nombre_cliente(cliente)
     mes = _mes_pendiente(cliente_id, db)
 
     monto = monto_mensual(cliente, plan) if plan else 0
@@ -194,7 +194,7 @@ async def aviso_corte(
         raise HTTPException(status_code=400, detail="Cliente sin número WhatsApp")
 
     plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-    nombre = cliente.nombre.split()[0]
+    nombre = nombre_cliente(cliente)
     mes = _mes_pendiente(cliente_id, db)
 
     monto = monto_mensual(cliente, plan) if plan else 0
@@ -294,13 +294,13 @@ def _query_destinatarios(db: Session, zona_ids: Optional[List[int]], estados: Li
 
 
 def _personalizar(mensaje: str, cliente: models.Cliente) -> str:
-    nombre = cliente.nombre.split()[0] if cliente.nombre else ""
+    nombre = nombre_cliente(cliente)
     return mensaje.replace("{nombre}", nombre)
 
 
 def _texto_recordatorio_cobro(cliente: models.Cliente, mes_label: str, bloque_pago: str) -> str:
     plan = cliente.plan
-    nombre = cliente.nombre.split()[0] if cliente.nombre else ""
+    nombre = nombre_cliente(cliente)
     monto = monto_mensual(cliente, plan) if plan else 0
     return (
         f"📶 *WISP* — Recordatorio de Pago\n\n"

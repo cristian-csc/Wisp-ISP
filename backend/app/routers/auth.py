@@ -676,7 +676,7 @@ def solicitar_codigo_cliente(
     fila.intentos = 0
     db.commit()
 
-    nombre = (cliente.nombre or "").split()[0] if cliente.nombre else ""
+    nombre = mensajeria.nombre_cliente(cliente)
     ok, detalle = mensajeria.enviar_texto(
         telefono,
         f"Hola{' ' + nombre if nombre else ''}, tu código para entrar a la app de "

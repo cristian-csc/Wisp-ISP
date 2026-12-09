@@ -9,6 +9,7 @@ from typing import Optional, List
 from ..tiempo import ahora_utc
 from ..database import get_db
 from .. import models, schemas
+from ..mensajeria import nombre_cliente
 from .auth import get_current_user, require_roles, zonas_asignadas
 from .whatsapp import wa_request
 from ..config import settings
@@ -196,7 +197,7 @@ async def asignar_averia(
 
     if averia.cliente_id:
         cliente = db.query(models.Cliente).filter(models.Cliente.id == averia.cliente_id).first()
-        nombre = cliente.nombre.split()[0] if cliente else ""
+        nombre = nombre_cliente(cliente) if cliente else ""
         mensaje = (
             f"🛠️ *WISP* — Avería en atención\n\n"
             f"Hola *{nombre}* 👋, le informamos que ya se asignó un técnico a su reporte:\n\n"
@@ -329,7 +330,7 @@ async def resolver_averia(
 
     if averia.cliente_id:
         cliente = db.query(models.Cliente).filter(models.Cliente.id == averia.cliente_id).first()
-        nombre = cliente.nombre.split()[0] if cliente else ""
+        nombre = nombre_cliente(cliente) if cliente else ""
         mensaje = (
             f"✅ *WISP* — Avería resuelta\n\n"
             f"Hola *{nombre}* 👋, su avería ya fue resuelta:\n\n"

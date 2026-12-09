@@ -870,7 +870,7 @@ def aprobar_cliente(
     if cliente.tipo_conexion != models.TipoConexion.satelital and not cliente.migrado:
         phone = cliente.telefono_whatsapp or cliente.telefono
         if phone:
-            nombre = cliente.nombre.split()[0] if cliente.nombre else "vecino"
+            nombre = mensajeria.nombre_cliente(cliente, "vecino")
             # Si es 2da/3ra línea del mismo titular, se dice cuál —puede tener
             # todo en un solo celular—. La 1ra no se etiqueta (ver lineas.py).
             _etq = lineas.etiqueta(cliente.linea)
@@ -1257,7 +1257,7 @@ def instalar_cliente(
     phone = cliente.telefono_whatsapp or cliente.telefono
     if phone:
         plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-        nombre = cliente.nombre.split()[0]
+        nombre = mensajeria.nombre_cliente(cliente)
         monto = monto_mensual(cliente, plan)
         _etq = lineas.etiqueta(cliente.linea)
         linea_txt = f"📍 *{_etq.capitalize()}* ({cliente.usuario_pppoe})\n" if _etq else ""
@@ -1926,7 +1926,7 @@ def cortar_cliente(db: Session, cliente: models.Cliente, motivo: str, usuario_id
     phone = cliente.telefono_whatsapp or cliente.telefono
     if phone:
         plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-        nombre = cliente.nombre.split()[0]
+        nombre = mensajeria.nombre_cliente(cliente)
         hoy = date.today()
         mes_label = f"{MESES[hoy.month]} {hoy.year}"
         monto = monto_mensual(cliente, plan) if plan else 0
@@ -2019,7 +2019,7 @@ def pausar_servicio(
     # WhatsApp primero — cliente lo recibe mientras aún tiene internet
     phone = cliente.telefono_whatsapp or cliente.telefono
     if phone:
-        nombre = cliente.nombre.split()[0]
+        nombre = mensajeria.nombre_cliente(cliente)
         msg = (
             f"⏸️ *WISP* — Pausa Confirmada\n\n"
             f"Hola *{nombre}* 👋, confirmamos la pausa temporal de tu servicio como la solicitaste.\n\n"
@@ -2114,7 +2114,7 @@ def reactivar_servicio(
     phone = cliente.telefono_whatsapp or cliente.telefono
     if phone:
         plan = db.query(models.Plan).filter(models.Plan.id == cliente.plan_id).first()
-        nombre = cliente.nombre.split()[0]
+        nombre = mensajeria.nombre_cliente(cliente)
         if estaba_pausado:
             cierre = "Esperamos que hayas disfrutado tu pausa 🙌"
         elif debe_pendiente:
@@ -2185,7 +2185,7 @@ def dar_compromiso_pago(
 
     phone = cliente.telefono_whatsapp or cliente.telefono
     if phone:
-        nombre = cliente.nombre.split()[0]
+        nombre = mensajeria.nombre_cliente(cliente)
         reactivado = "✅ Mientras tanto, su servicio fue reactivado.\n\n" if estaba_suspendido else ""
         msg = (
             f"🤝 *WISP* — Compromiso de Pago\n\n"
