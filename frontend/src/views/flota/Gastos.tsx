@@ -163,7 +163,7 @@ const Gastos = () => {
   return (
     <div>
       <PageHeader
-        titulo="Gastos de flota"
+        titulo="Gastos del vehículo"
         descripcion="Aceite, taller, llantas, repuestos y otros gastos de cada unidad. El combustible se ve en su propia pestaña."
         icono="solar:wrench-linear"
         acciones={

@@ -180,7 +180,7 @@ const SidebarContent: MenuItem[] = [
         roles: ['admin'],
       },
       {
-        name: 'Gastos',
+        name: 'Gastos del vehículo',
         icon: 'solar:wrench-linear',
         id: uniqueId(),
         url: '/gastos-vehiculo',
