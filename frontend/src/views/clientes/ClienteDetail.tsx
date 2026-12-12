@@ -27,6 +27,13 @@ import {
   TableRow,
 } from 'src/components/ui/table';
 import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from 'src/components/ui/dropdown-menu';
+import {
   FieldIcon,
   FormActions,
   FormCallout,
@@ -166,6 +173,18 @@ const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div>
     <p className="text-xs text-muted-foreground uppercase">{label}</p>
     <p className="text-sm">{value ?? '—'}</p>
+  </div>
+);
+
+/** Fila compacta «etiqueta …… valor» para la tarjeta de Información del
+ *  cliente del Resumen: etiqueta a la izquierda, valor alineado a la derecha,
+ *  con un separador tenue. Es la distribución del prototipo. */
+const DatoFila = ({ label, value }: { label: string; value: React.ReactNode }) => (
+  <div className="flex items-start justify-between gap-4 border-b border-ld/60 py-2 last:border-0">
+    <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      {label}
+    </span>
+    <span className="min-w-0 break-words text-right text-sm font-medium">{value ?? '—'}</span>
   </div>
 );
 
@@ -600,6 +619,15 @@ const ClienteDetail = () => {
     .map((p) => p[0]?.toUpperCase())
     .join('');
 
+  // Accesos rápidos: abrir WhatsApp y la ubicación en el mapa. Mismos patrones
+  // que ya usa la vista rápida del cliente — no tocan el backend.
+  const waNumero = (cliente.telefono_whatsapp || cliente.telefono || '').replace(/\D/g, '');
+  const tieneUbicacion = cliente.lat != null && cliente.lng != null;
+  const abrirWhatsApp = () =>
+    window.open(`https://wa.me/51${waNumero}`, '_blank', 'noopener');
+  const abrirUbicacion = () =>
+    window.open(`https://www.google.com/maps?q=${cliente.lat},${cliente.lng}`, '_blank', 'noopener');
+
   const estadoDot =
     cliente.estado === 'activo' ? 'bg-success'
     : cliente.estado === 'suspendido' ? 'bg-error'
@@ -660,7 +688,10 @@ const ClienteDetail = () => {
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex min-w-0 items-start gap-4">
             <div className="relative shrink-0">
-              <div className="grid size-[72px] place-items-center rounded-full bg-primary text-2xl font-bold text-primary-foreground">
+              <div
+                className="grid size-[72px] place-items-center rounded-full text-2xl font-bold text-white"
+                style={{ background: 'linear-gradient(135deg, var(--brand), #e0491a)' }}
+              >
                 {iniciales || '—'}
               </div>
               <span
@@ -743,48 +774,40 @@ const ClienteDetail = () => {
               )}
             </div>
 
-            {/* Mismas acciones y condiciones de antes: no se cambió ninguna regla */}
+            {/* Mismas acciones y reglas de antes: sólo cambia la presentación.
+                La acción fuerte (cortar / corte temporal) resalta; lo
+                secundario (WhatsApp, ubicación, eliminar) va a «Más acciones».
+                No se añadió ninguna acción nueva ni se cambió ninguna lógica. */}
             <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-              <Button variant="lightprimary" className="rounded-md" onClick={abrirEditar}>
+              <Button variant="outline" className="rounded-md" onClick={abrirEditar}>
                 <Icon icon="tabler:pencil" height={16} className="mr-1" />
                 Editar
               </Button>
-              {/* Solo mientras no haya llegado a instalarse. Despues no sale:
-                  un cliente que tuvo servicio se da de baja con el retiro,
-                  que conserva sus pagos y su historial. */}
-              {sePuedeBorrar && (
-                <Button
-                  variant="lighterror"
-                  className="rounded-md"
-                  onClick={() => setBorrarOpen(true)}
-                >
-                  <Icon icon="tabler:trash" height={16} className="mr-1" />
-                  {cliente.migrado ? 'Quitar del panel' : 'Eliminar'}
-                </Button>
-              )}
+
               {cliente.estado === 'pendiente_aprobacion' && puedeAprobar && (
                 <>
-                  <Button variant="lightsuccess" onClick={handleAprobar} className="rounded-md">
+                  <Button variant="success" onClick={handleAprobar} className="rounded-md !text-white">
+                    <Icon icon="tabler:check" height={16} className="mr-1" />
                     Aprobar instalación
                   </Button>
-                  <Button
-                    variant="lighterror"
-                    className="rounded-md"
-                    onClick={() => setRechazarOpen(true)}
-                  >
+                  <Button variant="destructive" className="rounded-md" onClick={() => setRechazarOpen(true)}>
                     Rechazar
                   </Button>
                 </>
               )}
+
               {cliente.estado === 'activo' && (
                 <>
-                  <Button variant="lighterror" className="rounded-md" onClick={() => setCortarOpen(true)}>
+                  <Button variant="destructive" className="rounded-md" onClick={() => setCortarOpen(true)}>
                     <Icon icon="tabler:plug-off" height={16} className="mr-1" />
                     Cortar servicio
                   </Button>
+                  {/* Naranja sólido como el prototipo. La acción y el nombre
+                      real se conservan: sigue siendo «Pausar temporalmente»,
+                      con su misma lógica (pausarCliente). */}
                   <Button
-                    variant="lightinfo"
-                    className="rounded-md"
+                    variant="default"
+                    className="rounded-md !text-white hover:!text-white"
                     onClick={() => {
                       setMesesPausa('1');
                       setPausarOpen(true);
@@ -795,11 +818,52 @@ const ClienteDetail = () => {
                   </Button>
                 </>
               )}
+
               {(cliente.estado === 'suspendido' || cliente.estado === 'pausado') && (
-                <Button variant="lightsuccess" className="rounded-md" onClick={handleReactivar}>
+                <Button variant="success" className="rounded-md !text-white" onClick={handleReactivar}>
                   <Icon icon="tabler:player-play" height={16} className="mr-1" />
                   Reactivar
                 </Button>
+              )}
+
+              {(!!waNumero || tieneUbicacion || sePuedeBorrar) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="rounded-md">
+                      <Icon icon="tabler:dots" height={16} className="mr-1" />
+                      Más acciones
+                      <Icon icon="tabler:chevron-down" height={15} className="ml-1" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-[13rem]">
+                    {!!waNumero && (
+                      <DropdownMenuItem onClick={abrirWhatsApp} className="cursor-pointer gap-2">
+                        <Icon icon="tabler:brand-whatsapp" height={17} className="text-success" />
+                        Enviar WhatsApp
+                      </DropdownMenuItem>
+                    )}
+                    {tieneUbicacion && (
+                      <DropdownMenuItem onClick={abrirUbicacion} className="cursor-pointer gap-2">
+                        <Icon icon="tabler:map-pin" height={17} className="text-primary" />
+                        Ver ubicación
+                      </DropdownMenuItem>
+                    )}
+                    {/* Eliminar/Quitar: misma condición de antes (sólo mientras
+                        no se haya instalado). El servidor lo vuelve a comprobar. */}
+                    {sePuedeBorrar && (
+                      <>
+                        {(!!waNumero || tieneUbicacion) && <DropdownMenuSeparator />}
+                        <DropdownMenuItem
+                          onClick={() => setBorrarOpen(true)}
+                          className="cursor-pointer gap-2 text-error focus:text-error"
+                        >
+                          <Icon icon="tabler:trash" height={17} />
+                          {cliente.migrado ? 'Quitar del panel' : 'Eliminar'}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
 
@@ -818,7 +882,7 @@ const ClienteDetail = () => {
       {/* ── Cuatro indicadores ── */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          icono="tabler:world"
+          icono="tabler:stack-2"
           etiqueta="Plan actual"
           valor={cliente.plan?.nombre ?? 'No disponible'}
           tono="primary"
@@ -871,68 +935,118 @@ const ClienteDetail = () => {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
+      {/* En Resumen, dos columnas (≈65% / 35%, como el prototipo). En las demás
+          pestañas, la columna lateral no aplica y el contenido va a ancho
+          completo. */}
+      <div className={`grid grid-cols-1 items-start gap-5 ${pestana === 'resumen' ? 'xl:grid-cols-3' : ''}`}>
         {/* ── Columna principal ── */}
-        <div className="flex flex-col gap-5 xl:col-span-2">
+        <div className={`flex flex-col gap-5 ${pestana === 'resumen' ? 'xl:col-span-2' : ''}`}>
           {pestana === 'resumen' && (
             <>
-              <SectionCard titulo="Resumen del cliente" icono="tabler:user">
-                <div className="grid gap-5 sm:grid-cols-3">
-                  <Field label="Titular" value={cliente.nombre} />
-                  <Field
-                    label={cliente.tipo_documento === 'ruc' ? 'RUC' : 'DNI'}
-                    value={cliente.tipo_documento === 'ruc' ? cliente.ruc : cliente.dni}
-                  />
-                  <Field label="Teléfono" value={cliente.telefono} />
+              {/* Información del cliente: resumen personal + cuenta unificados
+                  en una tarjeta compacta de dos columnas, como el prototipo.
+                  El lápiz abre el mismo editor de siempre. */}
+              <SectionCard
+                titulo="Información del cliente"
+                icono="tabler:user"
+                extra={
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-9 rounded-md"
+                    onClick={abrirEditar}
+                    aria-label="Editar cliente"
+                  >
+                    <Icon icon="tabler:pencil" height={16} />
+                  </Button>
+                }
+              >
+                <div className="grid gap-x-10 sm:grid-cols-2">
+                  <div>
+                    <DatoFila label="Titular" value={cliente.nombre} />
+                    <DatoFila label="Dirección" value={cliente.direccion} />
+                    {cliente.usuario_pppoe && (
+                      <DatoFila
+                        label="Usuario PPPoE"
+                        value={<span className="font-mono">{cliente.usuario_pppoe}</span>}
+                      />
+                    )}
+                    {cliente.ip_estatica && (
+                      <DatoFila
+                        label="IP estática"
+                        value={<span className="font-mono">{cliente.ip_estatica}</span>}
+                      />
+                    )}
+                  </div>
+                  <div>
+                    <DatoFila
+                      label={cliente.tipo_documento === 'ruc' ? 'RUC' : 'DNI'}
+                      value={cliente.tipo_documento === 'ruc' ? cliente.ruc : cliente.dni}
+                    />
+                    <DatoFila label="Teléfono" value={cliente.telefono} />
+                    <DatoFila label="Zona" value={cliente.zona?.nombre} />
+                    <DatoFila
+                      label="Coordenadas"
+                      value={
+                        cliente.lat != null && cliente.lng != null
+                          ? `${cliente.lat}, ${cliente.lng}`
+                          : 'No disponible'
+                      }
+                    />
+                    {cliente.tecnico_instalador && (
+                      <DatoFila
+                        label="Instalado por"
+                        value={`${cliente.tecnico_instalador.nombre} (${ROL_LABEL[cliente.tecnico_instalador.rol]})`}
+                      />
+                    )}
+                    {cliente.fecha_instalacion && (
+                      <DatoFila label="Fecha de instalación" value={cliente.fecha_instalacion} />
+                    )}
+                  </div>
                 </div>
-                <div className="mt-5 grid gap-5 border-t border-ld pt-5 sm:grid-cols-3">
-                  <Field label="Dirección" value={cliente.direccion} />
-                  <Field label="Zona" value={cliente.zona?.nombre} />
-                  <Field
-                    label="Coordenadas"
-                    value={
-                      cliente.lat != null && cliente.lng != null
-                        ? `${cliente.lat}, ${cliente.lng}`
-                        : 'No disponible'
-                    }
-                  />
-                </div>
-              </SectionCard>
 
-              {/* Todo lo que ya existía y no aparece en la referencia se conserva aquí */}
-              <SectionCard titulo="Información de cuenta" icono="tabler:id-badge-2">
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Usuario PPPoE" value={cliente.usuario_pppoe} />
-                  <Field label="TVs" value={cliente.cantidad_tv} />
-                  {cliente.responsable_nombre && (
-                    <Field label="Responsable" value={cliente.responsable_nombre} />
-                  )}
-                  {cliente.vendedor && (
-                    <Field
-                      label="Registrado por"
-                      value={`${cliente.vendedor.nombre} (${ROL_LABEL[cliente.vendedor.rol]})`}
-                    />
-                  )}
-                  {cliente.aprobado_por && (
-                    <Field
-                      label="Aprobado por"
-                      value={`${cliente.aprobado_por.nombre} (${ROL_LABEL[cliente.aprobado_por.rol]})`}
-                    />
-                  )}
-                  {cliente.tecnico_instalador && (
-                    <Field
-                      label="Instalado por"
-                      value={`${cliente.tecnico_instalador.nombre} (${ROL_LABEL[cliente.tecnico_instalador.rol]})`}
-                    />
-                  )}
-                  {cliente.fecha_instalacion && (
-                    <Field label="Fecha de instalación" value={cliente.fecha_instalacion} />
-                  )}
-                  {cliente.metros_cable != null && (
-                    <Field label="Metros de cable" value={`${cliente.metros_cable} m`} />
-                  )}
-                  {cliente.ip_estatica && <Field label="IP estática" value={cliente.ip_estatica} />}
-                </div>
+                {/* Datos que no entran en el resumen compacto pero que NO se
+                    pierden: quedan en una sección desplegable. */}
+                {(cliente.vendedor ||
+                  cliente.aprobado_por ||
+                  cliente.responsable_nombre ||
+                  cliente.metros_cable != null) && (
+                  <details className="group mt-4 border-t border-ld pt-3">
+                    <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary">
+                      <Icon
+                        icon="tabler:chevron-right"
+                        height={16}
+                        className="transition-transform group-open:rotate-90"
+                      />
+                      Más datos de la cuenta
+                    </summary>
+                    <div className="mt-2 grid gap-x-10 sm:grid-cols-2">
+                      <div>
+                        {cliente.vendedor && (
+                          <DatoFila
+                            label="Registrado por"
+                            value={`${cliente.vendedor.nombre} (${ROL_LABEL[cliente.vendedor.rol]})`}
+                          />
+                        )}
+                        {cliente.aprobado_por && (
+                          <DatoFila
+                            label="Aprobado por"
+                            value={`${cliente.aprobado_por.nombre} (${ROL_LABEL[cliente.aprobado_por.rol]})`}
+                          />
+                        )}
+                      </div>
+                      <div>
+                        {cliente.responsable_nombre && (
+                          <DatoFila label="Responsable" value={cliente.responsable_nombre} />
+                        )}
+                        <DatoFila label="TVs" value={cliente.cantidad_tv} />
+                        {cliente.metros_cable != null && (
+                          <DatoFila label="Metros de cable" value={`${cliente.metros_cable} m`} />
+                        )}
+                      </div>
+                    </div>
+                  </details>
+                )}
                 {otrasLineas.length > 0 && (
                   <div className="mt-5 border-t border-ld pt-5">
                     <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -974,6 +1088,168 @@ const ClienteDetail = () => {
                   </div>
                 )}
               </SectionCard>
+
+              {/* Pagos recientes: un vistazo sin salir del Resumen. «Ver todos»
+                  abre la pestaña Pagos (no navega a otra pantalla); «Registrar
+                  pago» usa el mismo flujo de siempre. */}
+              {cliente.fecha_instalacion && (
+                <SectionCard
+                  titulo="Pagos recientes"
+                  icono="tabler:receipt-2"
+                  sinRelleno
+                  extra={
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-md"
+                        onClick={() => setPestana('pagos')}
+                      >
+                        <Icon icon="tabler:eye" height={15} className="mr-1" />
+                        Ver todos
+                      </Button>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="rounded-md !text-white hover:!text-white"
+                        onClick={abrirRegistrarPago}
+                      >
+                        <Icon icon="tabler:plus" height={15} className="mr-1" />
+                        Registrar pago
+                      </Button>
+                    </>
+                  }
+                >
+                  {pagos.length === 0 ? (
+                    <div className="px-5 pb-5">
+                      <EmptyState
+                        icono="tabler:receipt-off"
+                        titulo="Sin pagos registrados"
+                        descripcion="Cuando registres un pago aparecerá aquí."
+                      />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto px-5 pb-5">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>#</TableHead>
+                            <TableHead>Mes</TableHead>
+                            <TableHead>Fecha</TableHead>
+                            <TableHead>Monto</TableHead>
+                            <TableHead>Método</TableHead>
+                            <TableHead>Estado</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {pagos.slice(0, 4).map((p) => (
+                            <TableRow key={p.id}>
+                              <TableCell className="font-mono text-xs text-muted-foreground">
+                                {p.id}
+                              </TableCell>
+                              <TableCell>{p.mes_pagado}</TableCell>
+                              <TableCell>{p.fecha_pago ?? '—'}</TableCell>
+                              <TableCell className="font-semibold tabular-nums">
+                                {soles(p.monto)}
+                              </TableCell>
+                              <TableCell className="capitalize">{p.metodo_pago ?? '—'}</TableCell>
+                              <TableCell>
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${PAGO_ESTADO_BADGE[p.estado] ?? 'bg-muted text-muted-foreground'}`}
+                                >
+                                  {PAGO_ESTADO_LABEL[p.estado] ?? p.estado}
+                                </span>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                </SectionCard>
+              )}
+
+              {/* Evidencias: miniaturas uniformes. «Ver todas» abre la pestaña
+                  Evidencias; tocar una abre la misma visor/lightbox de siempre. */}
+              {fotos.length > 0 && (
+                <SectionCard
+                  titulo="Evidencias"
+                  icono="tabler:camera"
+                  extra={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-md"
+                      onClick={() => setPestana('evidencias')}
+                    >
+                      <Icon icon="tabler:photo" height={15} className="mr-1" />
+                      Ver todas
+                    </Button>
+                  }
+                >
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {fotos.slice(0, 4).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFotoAbierta(f)}
+                        className="transition-ui group overflow-hidden rounded-xl border border-ld"
+                      >
+                        <img
+                          src={f.blobUrl}
+                          alt={f.tipo ?? 'Evidencia'}
+                          className="h-24 w-full object-cover transition-transform duration-[220ms] group-hover:scale-105"
+                        />
+                        <span className="block truncate px-2 py-1.5 text-[11px] capitalize text-muted-foreground">
+                          {f.tipo ?? 'Evidencia'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </SectionCard>
+              )}
+
+              {/* Historial reciente: los últimos eventos. «Ver historial» abre
+                  la pestaña Historial con el registro completo. */}
+              {historial.length > 0 && (
+                <SectionCard
+                  titulo="Historial reciente"
+                  icono="tabler:history"
+                  extra={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-md"
+                      onClick={() => setPestana('historial')}
+                    >
+                      <Icon icon="tabler:clock" height={15} className="mr-1" />
+                      Ver historial
+                    </Button>
+                  }
+                >
+                  <ol className="relative ms-1 border-s border-ld">
+                    {historial.slice(0, 4).map((h) => (
+                      <li key={h.id} className="relative ms-4 pb-4 last:pb-0">
+                        <span
+                          className="absolute -start-[21px] top-1 size-2.5 rounded-full border-2 border-card"
+                          style={{ backgroundColor: colorEvento(h.tipo) }}
+                          aria-hidden="true"
+                        />
+                        <p className="text-sm leading-snug">{h.descripcion}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {new Date(h.creado_en).toLocaleString('es-PE', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                </SectionCard>
+              )}
             </>
           )}
 
@@ -1306,7 +1582,9 @@ const ClienteDetail = () => {
           )}
         </div>
 
-        {/* ── Columna derecha ── */}
+        {/* ── Columna derecha: contexto del cliente. Solo en Resumen; en las
+            demás pestañas su contenido va a ancho completo. ── */}
+        {pestana === 'resumen' && (
         <div className="flex flex-col gap-5">
           {cliente.plan && (
             <div className="relative overflow-hidden rounded-xl p-5 text-white shadow-md" style={{ background: 'linear-gradient(145deg, #1f1f1f, #000000)' }}>
@@ -1437,44 +1715,37 @@ const ClienteDetail = () => {
             )}
           </SectionCard>
 
-          {/* Últimos eventos, como en la referencia */}
-          {historial.length > 0 && (
-            <SectionCard
-              titulo="Últimos eventos"
-              icono="tabler:clock"
-              extra={
-                <button
-                  type="button"
-                  onClick={() => setPestana('historial')}
-                  className="transition-ui text-sm font-medium text-primary hover:underline"
-                >
-                  Ver todos
-                </button>
-              }
-            >
-              <ol className="relative ms-1 border-s border-ld">
-                {historial.slice(0, 4).map((h) => (
-                  <li key={h.id} className="relative ms-4 pb-4 last:pb-0">
-                    <span
-                      className="absolute -start-[21px] top-1 size-2.5 rounded-full border-2 border-card"
-                      style={{ backgroundColor: colorEvento(h.tipo) }}
-                      aria-hidden="true"
-                    />
-                    <p className="text-sm leading-snug">{h.descripcion}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {new Date(h.creado_en).toLocaleString('es-PE', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
-                  </li>
-                ))}
-              </ol>
+          {/* Acciones rápidas: atajos reales. «Ver ficha completa» no va (ya
+              estamos en la ficha) y «Generar contrato» queda fuera a propósito
+              hasta que se defina el documento. Sin botones sin función. */}
+          {(!!waNumero || tieneUbicacion) && (
+            <SectionCard titulo="Acciones rápidas" icono="tabler:bolt">
+              <div className="flex flex-col gap-2">
+                {!!waNumero && (
+                  <Button
+                    variant="lightsuccess"
+                    className="w-full justify-start rounded-md"
+                    onClick={abrirWhatsApp}
+                  >
+                    <Icon icon="tabler:brand-whatsapp" height={17} className="mr-1.5" />
+                    Enviar WhatsApp
+                  </Button>
+                )}
+                {tieneUbicacion && (
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start rounded-md"
+                    onClick={abrirUbicacion}
+                  >
+                    <Icon icon="tabler:map-pin" height={17} className="mr-1.5" />
+                    Ver ubicación
+                  </Button>
+                )}
+              </div>
             </SectionCard>
           )}
         </div>
+        )}
       </div>
 
       <AprobarClienteDialog
