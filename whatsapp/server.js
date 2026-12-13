@@ -98,7 +98,25 @@ function cleanChromiumLocks() {
   } catch {}
 }
 
+/* Un solo camino para reiniciar el cliente, con candado para que dos sucesos a
+ * la vez (un disconnected + un error de Puppeteer, o la sonda de abajo) no
+ * lancen dos arranques pisándose. Se re-arma al empezar initClient. */
+let reiniciando = false
+function programarReinicio(ms, motivo) {
+  if (reiniciando) return
+  reiniciando = true
+  console.log(`Reiniciando el cliente de WhatsApp en ${Math.round(ms / 1000)}s${motivo ? ` (${motivo})` : ''}…`)
+  isConnected = false
+  connectedPhone = null
+  qrDataUrl = null
+  // destroy() cierra el Chromium viejo; si no, se acumulan navegadores zombis
+  // en cada reconexión hasta agotar la memoria.
+  try { if (client) client.destroy().catch(() => {}) } catch {}
+  setTimeout(initClient, ms)
+}
+
 function initClient() {
+  reiniciando = false
   fs.mkdirSync(AUTH_PATH, { recursive: true })
   cleanChromiumLocks()
 
@@ -163,19 +181,12 @@ function initClient() {
   })
 
   client.on('disconnected', (motivo) => {
-    console.log(`WhatsApp desconectado: ${motivo}. Reiniciando el cliente…`)
-    isConnected = false
-    connectedPhone = null
-    qrDataUrl = null
-    // destroy() cierra el Chromium viejo; si no, se acumulan navegadores
-    // zombis en cada reconexión hasta agotar la memoria.
-    try { client.destroy().catch(() => {}) } catch {}
-    setTimeout(initClient, 8000)
+    programarReinicio(8000, `desconectado: ${motivo}`)
   })
 
   client.initialize().catch((err) => {
     console.error('Error al inicializar:', err.message)
-    setTimeout(initClient, 15000)
+    programarReinicio(15000, 'fallo al inicializar')
   })
 }
 
@@ -194,11 +205,46 @@ function esErrorDePuppeteer(err) {
 }
 
 function reiniciarPorPuppeteer(err) {
-  console.error('Error de Puppeteer, reiniciando el cliente de WhatsApp:', err.message)
-  isConnected = false
-  connectedPhone = null
-  try { client.destroy().catch(() => {}) } catch {}
-  setTimeout(initClient, 5000)
+  programarReinicio(5000, `error de Puppeteer: ${err.message}`)
+}
+
+/* ── Sonda de conexión en vivo ──────────────────────────────────────────────
+ * El indicador isConnected sólo cambiaba con los eventos (ready/qr/disconnected).
+ * Pero al DESVINCULAR el dispositivo desde el teléfono, whatsapp-web.js a veces
+ * NO dispara ningún evento: el Chromium headless conserva su último estado y el
+ * panel sigue marcando "conectado" con la sesión ya muerta (observado: 5 h así).
+ * Esta sonda pregunta el estado REAL dentro de WhatsApp Web con getState(); si
+ * ya no está conectado, corrige el indicador y reinicia para que vuelva el QR. */
+const INTERVALO_SONDA_MS = Number(process.env.WA_HEALTHCHECK_MS) || 30000
+let sondaFallos = 0
+
+async function verificarConexion() {
+  if (!client || reiniciando) return
+  let estado = null
+  try {
+    estado = await client.getState() // 'CONNECTED' mientras la sesión viva
+  } catch (err) {
+    // El navegador/el contexto murió: eso es más que una desvinculación.
+    if (isConnected && esErrorDePuppeteer(err)) {
+      reiniciarPorPuppeteer(err)
+      return
+    }
+  }
+
+  if (estado === 'CONNECTED') {
+    sondaFallos = 0
+    return
+  }
+
+  // No está conectado. Si NO creíamos estarlo (p. ej. esperando el QR), no hay
+  // nada que corregir. Si creíamos que sí, se exige una segunda lectura mala
+  // seguida antes de actuar, para no reaccionar a un parpadeo normal.
+  if (!isConnected) return
+  sondaFallos++
+  if (sondaFallos >= 2) {
+    sondaFallos = 0
+    programarReinicio(3000, `sonda: la sesión ya no responde (estado=${estado})`)
+  }
 }
 
 /** El número tal como lo espera WhatsApp, y la comprobación de que existe.
@@ -269,4 +315,7 @@ app.post('/send-file', async (req, res) => {
 app.listen(PORT, BIND_HOST, () => {
   console.log(`WhatsApp API escuchando en ${BIND_HOST}:${PORT}`)
   initClient()
+  // Sonda periódica: corrige el "falso conectado" cuando la desvinculación no
+  // dispara ningún evento. Intervalo ajustable con WA_HEALTHCHECK_MS.
+  setInterval(() => { verificarConexion().catch(() => {}) }, INTERVALO_SONDA_MS)
 })
