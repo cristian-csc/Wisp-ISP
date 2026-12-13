@@ -240,6 +240,8 @@ const ClienteDetail = () => {
   const [editZonaId, setEditZonaId] = useState('');
   const [editPlanId, setEditPlanId] = useState('');
   const [editCantidadTv, setEditCantidadTv] = useState('0');
+  // Cuota negociada: vacío = usa el precio del plan. Solo admin la toca.
+  const [editPrecioPersonalizado, setEditPrecioPersonalizado] = useState('');
   const [editTipoConexion, setEditTipoConexion] = useState<'fibra_optica' | 'inalambrico'>('fibra_optica');
   const [editNotas, setEditNotas] = useState('');
   const [editMigrado, setEditMigrado] = useState(false);
@@ -463,6 +465,9 @@ const ClienteDetail = () => {
     setEditZonaId(String(cliente.zona_id));
     setEditPlanId(String(cliente.plan_id));
     setEditCantidadTv(String(cliente.cantidad_tv ?? 0));
+    setEditPrecioPersonalizado(
+      cliente.precio_personalizado != null ? String(cliente.precio_personalizado) : '',
+    );
     setEditTipoConexion((cliente.tipo_conexion as 'fibra_optica' | 'inalambrico' | null) ?? 'fibra_optica');
     setEditNotas(cliente.notas ?? '');
     setEditMigrado(cliente.migrado === true);
@@ -479,6 +484,16 @@ const ClienteDetail = () => {
       setEditError('El nombre es obligatorio.');
       return;
     }
+    // Cuota negociada (solo admin): vacío = usar el precio del plan.
+    let precioNuevo: number | null = null;
+    if (puedeAprobar && editPrecioPersonalizado.trim() !== '') {
+      precioNuevo = Number(editPrecioPersonalizado.replace(',', '.'));
+      if (!isFinite(precioNuevo) || precioNuevo <= 0) {
+        setEditError('El precio personalizado debe ser un número mayor que 0, o déjalo vacío para usar el precio del plan.');
+        return;
+      }
+    }
+
     setGuardandoEdicion(true);
     setEditError(null);
     try {
@@ -495,6 +510,13 @@ const ClienteDetail = () => {
           fechas.fecha_vencimiento = editFechaVencimiento;
       }
 
+      // Igual que las fechas: solo viaja si cambió, para no dejar una nota en
+      // el historial cada vez que se guarda sin tocarla.
+      const extra: { precio_personalizado?: number | null } = {};
+      if (puedeAprobar && precioNuevo !== (cliente.precio_personalizado ?? null)) {
+        extra.precio_personalizado = precioNuevo;
+      }
+
       await updateCliente(cliente.id, {
         nombre: editNombre.trim(),
         telefono: editTelefono.trim() || null,
@@ -507,6 +529,7 @@ const ClienteDetail = () => {
         migrado: editMigrado,
         notas: editNotas.trim() || null,
         ...fechas,
+        ...extra,
       });
       setEditarOpen(false);
       reload();
@@ -1001,6 +1024,16 @@ const ClienteDetail = () => {
                     )}
                     {cliente.fecha_instalacion && (
                       <DatoFila label="Fecha de instalación" value={cliente.fecha_instalacion} />
+                    )}
+                    {cliente.precio_personalizado != null && (
+                      <DatoFila
+                        label="Cuota acordada"
+                        value={
+                          <span className="font-semibold text-brand-strong dark:text-brand">
+                            {soles(cliente.precio_personalizado)} / mes
+                          </span>
+                        }
+                      />
                     )}
                   </div>
                 </div>
@@ -1943,6 +1976,30 @@ const ClienteDetail = () => {
                 onChange={(e) => setEditCantidadTv(e.target.value)}
               />
             </FormField>
+            {/* Cuota negociada: solo admin, y el servidor lo vuelve a comprobar.
+                Si se pone, ES lo que paga el cliente y lo que le llega por
+                WhatsApp — sin cambiar el plan (que afectaría a todos). */}
+            {puedeAprobar && (
+              <FormField
+                label="Cuota mensual personalizada (opcional)"
+                htmlFor="editPrecioPersonalizado"
+                wide
+                hint="Solo para clientes con un precio acordado distinto al del plan. Si lo pones, ese es el monto que paga y el que le llega por WhatsApp. Déjalo vacío para usar el precio del plan."
+              >
+                <FieldIcon icon="tabler:cash">
+                  <Input
+                    id="editPrecioPersonalizado"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="Ej. 45.00 — vacío = precio del plan"
+                    value={editPrecioPersonalizado}
+                    onChange={(e) => setEditPrecioPersonalizado(e.target.value)}
+                  />
+                </FieldIcon>
+              </FormField>
+            )}
             <FormField label="Tipo de conexión">
               <FieldIcon icon="tabler:router">
                 <Select

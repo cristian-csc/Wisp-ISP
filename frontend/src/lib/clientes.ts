@@ -108,6 +108,10 @@ export type ClienteOut = ClienteListItem & {
   } | null;
   fecha_aprobacion: string | null;
   metros_cable: number | null;
+  /** Cuota negociada: si tiene valor, es lo que paga el cliente (reemplaza al
+   *  precio del plan). null = usa el precio del plan. El monto ya calculado
+   *  está en monto_mensual. */
+  precio_personalizado: number | null;
   notas: string | null;
   creado_en: string;
   estado_equipo: EstadoEquipo | null;
@@ -166,6 +170,9 @@ export async function updateCliente(id: number, data: {
   fecha_instalacion?: string;
   fecha_ultima_activacion?: string;
   fecha_vencimiento?: string;
+  /** Cuota negociada (solo admin). Un número la fija; null la borra (vuelve al
+   *  precio del plan). Omitir = no se toca. */
+  precio_personalizado?: number | null;
   cuenta_starlink_email?: string | null;
   estado_equipo?: EstadoEquipo;
   equipo_marca?: string;

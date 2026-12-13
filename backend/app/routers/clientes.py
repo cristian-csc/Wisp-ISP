@@ -1739,6 +1739,28 @@ def update_cliente(
                 )
             )
 
+    # El precio personalizado también mueve el dinero (es lo que paga el
+    # cliente): solo un administrador lo toca, y el cambio queda firmado en el
+    # historial.
+    if "precio_personalizado" in update_data:
+        if current_user.rol != models.RolUsuario.admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Solo un administrador puede cambiar el precio del cliente.",
+            )
+        antes_precio = cliente.precio_personalizado
+        despues_precio = update_data["precio_personalizado"]
+        if antes_precio != despues_precio:
+            antes_txt = f"S/ {antes_precio:.2f}" if antes_precio is not None else "precio del plan"
+            despues_txt = f"S/ {despues_precio:.2f}" if despues_precio is not None else "precio del plan"
+            db.add(models.Historial(
+                cliente_id=cliente.id,
+                tipo=models.TipoHistorial.nota,
+                descripcion="Cuota personalizada cambiada por %s: %s → %s."
+                            % (current_user.nombre, antes_txt, despues_txt),
+                usuario_id=current_user.id,
+            ))
+
     # Si se corrige la activacion y no se dice nada del vencimiento, el dia de
     # pago cambia y el vencimiento viejo deja de cuadrar: se recalcula al
     # mismo dia del mes que ya tenia apuntado.

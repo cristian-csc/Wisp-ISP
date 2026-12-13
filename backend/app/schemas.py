@@ -368,6 +368,9 @@ class ClienteUpdate(BaseModel):
     zona_id: Optional[int] = None
     plan_id: Optional[int] = None
     cantidad_tv: Optional[int] = None
+    # Cuota negociada (solo admin). Enviar un número la fija; enviar null la
+    # borra (vuelve al precio del plan). Omitir el campo = no se toca.
+    precio_personalizado: Optional[float] = None
     fecha_vencimiento: Optional[date] = None
     # Solo un administrador puede tocarlas, y cada cambio queda en el
     # historial del cliente. Hacen falta para migrar: los datos vienen
@@ -393,6 +396,16 @@ class ClienteUpdate(BaseModel):
     def validate_ip_estatica(cls, v: Optional[str]) -> Optional[str]:
         if v and not _IPV4_RE.match(v):
             raise ValueError('Debe ser una dirección IPv4 válida')
+        return v
+
+    @field_validator('precio_personalizado')
+    @classmethod
+    def validate_precio_personalizado(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and v <= 0:
+            raise ValueError(
+                'El precio personalizado debe ser mayor que 0. Déjalo vacío para '
+                'usar el precio del plan.'
+            )
         return v
 
 
@@ -559,6 +572,10 @@ class ClienteOut(BaseModel):
     zona_id: Optional[int] = None
     plan_id: int
     cantidad_tv: int
+    # Cuota negociada: si está puesta, es lo que paga el cliente (reemplaza al
+    # precio del plan). Vacía = usa el plan. El monto ya calculado va en
+    # monto_mensual; este campo es el dato crudo para la ficha de edición.
+    precio_personalizado: Optional[float] = None
     fecha_instalacion: Optional[date] = None
     # El dia de pago sale de aqui, no de la instalacion: la ficha tiene que
     # poder mostrarla y un administrador corregirla. Ver app/facturacion.py.

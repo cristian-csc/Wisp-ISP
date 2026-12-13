@@ -366,6 +366,12 @@ class Cliente(Base):
     zona_id = Column(Integer, ForeignKey("zonas.id"), nullable=True)
     plan_id = Column(Integer, ForeignKey("planes.id"), nullable=False)
     cantidad_tv = Column(Integer, default=0, nullable=False)
+    # Precio negociado para este cliente en particular. Si está puesto, ES su
+    # cuota mensual (reemplaza al precio del plan y a las TV adicionales): sirve
+    # para los pocos clientes "raros" que pagan un monto acordado distinto al de
+    # su plan, sin tener que cambiarle el plan (que afectaría a todos los demás).
+    # Vacío (NULL) = usa el precio del plan como siempre. Ver app/billing.py.
+    precio_personalizado = Column(Float, nullable=True)
     fecha_instalacion = Column(Date)
     fecha_vencimiento = Column(Date)
     pausa_hasta = Column(Date)
