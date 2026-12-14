@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Switch, Image } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Switch, Image, Linking } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -11,6 +11,16 @@ import { COLORS } from '@/theme/colors';
 import { alerta } from '@/components/Aviso';
 import { SelectorOnu } from '@/components/SelectorOnu';
 import { CompletarFicha } from '@/components/CompletarFicha';
+
+function soloDigitos(s: string) { return s.replace(/\D/g, ''); }
+
+/** Arma el enlace de WhatsApp. En Perú los celulares son de 9 dígitos; si no
+ *  trae código de país se le antepone 51. */
+function waLink(num: string) {
+  const d = soloDigitos(num);
+  const full = d.length === 9 ? `51${d}` : d;
+  return `https://wa.me/${full}`;
+}
 
 export default function AveriaDetalleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -98,6 +108,42 @@ export default function AveriaDetalleScreen() {
       {averia.cliente_id != null && (
         <CompletarFicha clienteId={averia.cliente_id} />
       )}
+
+      {averia.cliente && (() => {
+        const tel = averia.cliente.telefono?.trim() || '';
+        const telWhats = averia.cliente.telefono_whatsapp?.trim() || '';
+        const paraLlamar = tel || telWhats;
+        const paraWhatsapp = telWhats || tel;
+        return (
+          <View style={s.card}>
+            <Text style={s.cardTitle}>CLIENTE</Text>
+            <Text style={s.clienteNombre}>{averia.cliente.nombre}</Text>
+            {paraLlamar ? (
+              <Text style={s.clienteTel}>{paraLlamar}</Text>
+            ) : (
+              <Text style={s.sinTel}>
+                Sin número registrado. Complétalo abajo en “Completar datos” cuando llegues.
+              </Text>
+            )}
+            {(paraLlamar || paraWhatsapp) && (
+              <View style={s.contactoRow}>
+                {paraLlamar && (
+                  <TouchableOpacity style={[s.contactoBtn, s.btnLlamar]} onPress={() => Linking.openURL(`tel:${paraLlamar}`)}>
+                    <Ionicons name="call-outline" size={16} color={COLORS.white} />
+                    <Text style={s.contactoBtnText}>Llamar</Text>
+                  </TouchableOpacity>
+                )}
+                {paraWhatsapp && (
+                  <TouchableOpacity style={[s.contactoBtn, s.btnWhatsapp]} onPress={() => Linking.openURL(waLink(paraWhatsapp))}>
+                    <Ionicons name="logo-whatsapp" size={16} color={COLORS.white} />
+                    <Text style={s.contactoBtnText}>WhatsApp</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+          </View>
+        );
+      })()}
 
       <View style={s.card}>
         <Text style={s.cardTitle}>MOTIVO REPORTADO</Text>
@@ -210,6 +256,14 @@ const s = StyleSheet.create({
   card: { backgroundColor: COLORS.card, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 14, marginBottom: 14 },
   cardTitle: { fontSize: 10, fontWeight: '700', color: COLORS.mutedForeground, letterSpacing: 2, marginBottom: 8 },
   motivo: { fontSize: 14, color: COLORS.dark, lineHeight: 20 },
+  clienteNombre: { fontSize: 16, fontWeight: '800', color: COLORS.dark, marginBottom: 2 },
+  clienteTel: { fontSize: 14, color: COLORS.mutedForeground, marginBottom: 10 },
+  sinTel: { fontSize: 13, color: COLORS.warning, marginBottom: 4, lineHeight: 18 },
+  contactoRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  contactoBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 10, paddingVertical: 10 },
+  btnLlamar: { backgroundColor: COLORS.dark },
+  btnWhatsapp: { backgroundColor: COLORS.success },
+  contactoBtnText: { color: COLORS.white, fontWeight: '800', fontSize: 13 },
   sectionTitle: { fontSize: 11, fontWeight: '800', color: COLORS.dark, letterSpacing: 1.5, marginBottom: 10 },
   input: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14, color: COLORS.dark, marginBottom: 14 },
   textArea: { minHeight: 90, paddingTop: 12 },

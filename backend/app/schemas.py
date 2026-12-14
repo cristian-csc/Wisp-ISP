@@ -922,6 +922,10 @@ class AveriaClienteOut(BaseModel):
     id: int
     nombre: str
     dni: Optional[str] = None
+    # Para que el técnico pueda llamar o escribir al cliente desde la app antes
+    # de llegar. Pueden venir vacíos en clientes migrados con ficha incompleta.
+    telefono: Optional[str] = None
+    telefono_whatsapp: Optional[str] = None
     zona: Optional[ZonaMiniOut] = None
     class Config:
         from_attributes = True
