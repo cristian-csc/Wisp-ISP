@@ -201,15 +201,6 @@ const AveriaZonaDetail = () => {
   const pendientes = averias.filter((a) => a.estado === 'pendiente' || a.estado === 'asignada').length;
   const resueltas = averias.filter((a) => a.estado === 'resuelta').length;
 
-  // ── Nombre del técnico responsable que se muestra en cada fila ───────────
-  const nombresZona = tecnicosZona.map((t) => t.nombre).join(', ');
-  function responsableDe(a: Averia): string | null {
-    // Si ya hay alguien atendiéndola (la tomó o fue reasignada), ese manda.
-    if (a.tecnico_asignado) return a.tecnico_asignado.nombre;
-    // Si no, el/los responsable(s) de la zona, que ya la ven en su app.
-    return nombresZona || null;
-  }
-
   // ── Lista filtrada y ordenada ────────────────────────────────────────────
   const averiasFiltradas = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -237,7 +228,7 @@ const AveriaZonaDetail = () => {
       return orden === 'reciente' ? fy - fx : fx - fy;
     });
     return lista;
-  }, [averias, search, filtroTipo, filtroEstado, orden, nombresZona]);
+  }, [averias, search, filtroTipo, filtroEstado, orden]);
 
   // Movimientos recientes para el panel lateral — son las averías reales de la
   // zona ordenadas por fecha, no un historial aparte inventado.
@@ -290,13 +281,6 @@ const AveriaZonaDetail = () => {
     setAsignando(null);
     setTecnicoSel('');
     reload();
-  }
-
-  function abrirReasignar(a: Averia) {
-    setAsignando(a);
-    // Preselecciona quien la atiende ahora, para que reasignar sea un cambio
-    // consciente y no partir de vacío.
-    setTecnicoSel(a.tecnico_asignado_id ? String(a.tecnico_asignado_id) : '');
   }
 
   async function handleIniciar(a: Averia) {
@@ -388,8 +372,18 @@ const AveriaZonaDetail = () => {
             </TooltipTrigger>
             <TooltipContent><p>Ver detalle</p></TooltipContent>
           </Tooltip>
-          {/* Una avería sin dueño se la queda el técnico que la empieza, sin
-              pasar por una asignación previa del administrador. */}
+          {a.estado === 'pendiente' && puedeAsignar && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" onClick={() => setAsignando(a)}>
+                  <Icon icon="tabler:user-plus" height={18} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent><p>Asignar técnico</p></TooltipContent>
+            </Tooltip>
+          )}
+          {/* También en las pendientes: una avería sin dueño se la queda el
+              técnico que la empieza, sin pasar por una asignación previa. */}
           {(a.estado === 'pendiente' || a.estado === 'asignada') && puedeOperar && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -410,18 +404,6 @@ const AveriaZonaDetail = () => {
                 </Button>
               </TooltipTrigger>
               <TooltipContent><p>Resolver</p></TooltipContent>
-            </Tooltip>
-          )}
-          {/* Reasignar es excepcional: enviar a otro técnico cuando el de la
-              zona no puede. No cambia los responsables de la zona. */}
-          {(a.estado === 'pendiente' || a.estado === 'asignada') && puedeAsignar && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" onClick={() => abrirReasignar(a)}>
-                  <Icon icon="tabler:user-share" height={18} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent><p>Reasignar / Solicitar apoyo</p></TooltipContent>
             </Tooltip>
           )}
           {a.estado !== 'resuelta' && puedeAsignar && (
@@ -550,7 +532,7 @@ const AveriaZonaDetail = () => {
                   <TableHead>Motivo</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead>Reportada</TableHead>
-                  <TableHead>Técnico responsable</TableHead>
+                  <TableHead>Técnico</TableHead>
                   <TableHead className="text-end">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
@@ -565,7 +547,6 @@ const AveriaZonaDetail = () => {
                   </TableRow>
                 )}
                 {averiasFiltradas.map((a) => {
-                  const responsable = responsableDe(a);
                   return (
                     <TableRow key={a.id}>
                       <TableCell className="text-xs text-muted-foreground">#{a.id}</TableCell>
@@ -595,8 +576,8 @@ const AveriaZonaDetail = () => {
                         {new Date(a.fecha_reporte).toLocaleDateString('es-PE')}
                       </TableCell>
                       <TableCell className="text-sm">
-                        {responsable ?? (
-                          <span className="text-xs italic text-muted-foreground">Sin responsable configurado</span>
+                        {a.tecnico_asignado?.nombre ?? (
+                          <span className="text-xs italic text-muted-foreground">Sin asignar</span>
                         )}
                       </TableCell>
                       <TableCell className="text-end"><AccionesRow a={a} /></TableCell>
@@ -759,57 +740,41 @@ const AveriaZonaDetail = () => {
         </form>
       </FormDialog>
 
-      {/* Reasignar / Solicitar apoyo */}
+      {/* Asignar técnico */}
       <FormDialog
         open={!!asignando}
         onOpenChange={(o) => !o && setAsignando(null)}
-        title="Reasignar / Solicitar apoyo"
-        subtitle="Enviar esta avería a otro técnico"
-        icon="tabler:user-share"
+        title="Asignar técnico"
+        subtitle="Quién atenderá esta avería"
+        icon="tabler:tool"
         tone="primary"
         size="md"
         footer={
           <FormActions
             onCancel={() => setAsignando(null)}
-            submitLabel="Reasignar"
+            submitLabel="Asignar"
             submitIcon="tabler:user-check"
             onSubmit={handleAsignar}
             disabled={!tecnicoSel}
           />
         }
       >
-        <div className="flex flex-col gap-4">
-          <FormCallout>
-            Reasignar afecta <span className="font-medium">solo esta avería</span>. No cambia los
-            técnicos responsables de la zona.
-          </FormCallout>
-          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
-            <Dato
-              etiqueta="Responsable(s) de la zona"
-              valor={nombresZona || null}
-            />
-            <Dato
-              etiqueta="Atiende ahora"
-              valor={asignando?.tecnico_asignado?.nombre ?? null}
-            />
-          </div>
-          <FormField label="Enviar a" icon="tabler:tool">
-            <FieldIcon icon="tabler:tool">
-              <Select value={tecnicoSel} onValueChange={setTecnicoSel}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Selecciona un técnico" />
-                </SelectTrigger>
-                <SelectContent>
-                  {tecnicos.map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>
-                      {t.nombre}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FieldIcon>
-          </FormField>
-        </div>
+        <FormField label="Técnico" icon="tabler:tool">
+          <FieldIcon icon="tabler:tool">
+            <Select value={tecnicoSel} onValueChange={setTecnicoSel}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Selecciona un técnico" />
+              </SelectTrigger>
+              <SelectContent>
+                {tecnicos.map((t) => (
+                  <SelectItem key={t.id} value={String(t.id)}>
+                    {t.nombre}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FieldIcon>
+        </FormField>
       </FormDialog>
 
       {/* Resolver */}
