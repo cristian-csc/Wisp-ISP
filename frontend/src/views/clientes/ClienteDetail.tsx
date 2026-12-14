@@ -244,6 +244,9 @@ const ClienteDetail = () => {
   const [editPrecioPersonalizado, setEditPrecioPersonalizado] = useState('');
   const [editTipoConexion, setEditTipoConexion] = useState<'fibra_optica' | 'inalambrico'>('fibra_optica');
   const [editNotas, setEditNotas] = useState('');
+  // Coordenadas de la casa. Se pegan de Google Maps ("-15.5000, -70.1330");
+  // vacío = no se tocan.
+  const [editCoords, setEditCoords] = useState('');
   const [editMigrado, setEditMigrado] = useState(false);
   const [borrarOpen, setBorrarOpen] = useState(false);
   const [borrando, setBorrando] = useState(false);
@@ -470,6 +473,9 @@ const ClienteDetail = () => {
     );
     setEditTipoConexion((cliente.tipo_conexion as 'fibra_optica' | 'inalambrico' | null) ?? 'fibra_optica');
     setEditNotas(cliente.notas ?? '');
+    setEditCoords(
+      cliente.lat != null && cliente.lng != null ? `${cliente.lat}, ${cliente.lng}` : '',
+    );
     setEditMigrado(cliente.migrado === true);
     setEditFechaInstalacion(cliente.fecha_instalacion ?? '');
     setEditFechaActivacion(cliente.fecha_ultima_activacion ?? '');
@@ -494,6 +500,27 @@ const ClienteDetail = () => {
       }
     }
 
+    // Coordenadas: se pegan como "-15.5000, -70.1330" (copiadas de Google Maps).
+    // Vacío = no se tocan. Mismo saneo que el picker del móvil: coma o espacio
+    // entre los dos números y el signo menos "largo" que a veces copia Maps.
+    let coordsNuevas: { lat: number; lng: number } | null = null;
+    const coordTxt = editCoords.trim();
+    if (coordTxt !== '') {
+      const limpio = coordTxt.replace(/[()]/g, '').replace(/[−–—]/g, '-');
+      const partes = limpio.split(/[,\s]+/).filter(Boolean);
+      const lat = Number(partes[0]);
+      const lng = Number(partes[1]);
+      if (
+        partes.length < 2 ||
+        !isFinite(lat) || !isFinite(lng) ||
+        lat < -90 || lat > 90 || lng < -180 || lng > 180
+      ) {
+        setEditError('Coordenadas no válidas. Pega de Google Maps, ejemplo: -15.5000, -70.1330');
+        return;
+      }
+      coordsNuevas = { lat, lng };
+    }
+
     setGuardandoEdicion(true);
     setEditError(null);
     try {
@@ -512,9 +539,17 @@ const ClienteDetail = () => {
 
       // Igual que las fechas: solo viaja si cambió, para no dejar una nota en
       // el historial cada vez que se guarda sin tocarla.
-      const extra: { precio_personalizado?: number | null } = {};
+      const extra: { precio_personalizado?: number | null; lat?: number; lng?: number } = {};
       if (puedeAprobar && precioNuevo !== (cliente.precio_personalizado ?? null)) {
         extra.precio_personalizado = precioNuevo;
+      }
+      // Las coordenadas solo viajan si cambiaron. Van las dos juntas.
+      if (
+        coordsNuevas &&
+        (coordsNuevas.lat !== (cliente.lat ?? null) || coordsNuevas.lng !== (cliente.lng ?? null))
+      ) {
+        extra.lat = coordsNuevas.lat;
+        extra.lng = coordsNuevas.lng;
       }
 
       await updateCliente(cliente.id, {
@@ -1929,6 +1964,21 @@ const ClienteDetail = () => {
                   id="editDireccion"
                   value={editDireccion}
                   onChange={(e) => setEditDireccion(e.target.value)}
+                />
+              </FieldIcon>
+            </FormField>
+            <FormField
+              label="Ubicación (coordenadas)"
+              htmlFor="editCoords"
+              wide
+              hint="Pégalas de Google Maps, ejemplo: -15.5000, -70.1330. Es lo que usa el botón «Cómo llegar» del técnico. Déjalo vacío para no tocarlo."
+            >
+              <FieldIcon icon="tabler:map-pin">
+                <Input
+                  id="editCoords"
+                  value={editCoords}
+                  onChange={(e) => setEditCoords(e.target.value)}
+                  placeholder="-15.5000, -70.1330"
                 />
               </FieldIcon>
             </FormField>

@@ -165,6 +165,9 @@ export async function updateCliente(id: number, data: {
    *  marca. */
   migrado?: boolean;
   notas?: string | null;
+  /** Ubicación de la vivienda. Van juntas o ninguna; omitirlas = no se tocan. */
+  lat?: number | null;
+  lng?: number | null;
   /** Solo un administrador puede mandarlas; el servidor lo comprueba y deja
    *  escrito el cambio en el historial del cliente. En formato AAAA-MM-DD. */
   fecha_instalacion?: string;

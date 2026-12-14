@@ -1344,10 +1344,22 @@ def completar_datos_de_instalacion(
             status_code=400,
             detail="El cliente todavía no está instalado — estos datos se registran al instalarlo.",
         )
-    if cliente.tipo_conexion != models.TipoConexion.fibra_optica:
+    # El candado de fibra solo aplica a la planta (caja/borne/ONU): las
+    # coordenadas no son cosa de fibra, así que un cliente de otro tipo también
+    # puede recibir su ubicación por esta misma vía.
+    tiene_planta = any(v is not None for v in (
+        data.caja_nap_id, data.numero_borne, data.onu_id,
+        data.codigo_precinto, data.potencia_optica_dbm, data.metros_cable,
+    ))
+    if tiene_planta and cliente.tipo_conexion != models.TipoConexion.fibra_optica:
         raise HTTPException(
             status_code=400,
             detail="Solo los clientes de fibra tienen caja NAP, borne y ONU.",
+        )
+    if (data.lat is None) != (data.lng is None):
+        raise HTTPException(
+            status_code=400,
+            detail="La ubicación necesita las dos coordenadas: latitud y longitud.",
         )
     if (data.caja_nap_id is None) != (data.numero_borne is None):
         raise HTTPException(
@@ -1450,6 +1462,11 @@ def completar_datos_de_instalacion(
     if data.metros_cable is not None:
         cliente.metros_cable = data.metros_cable
         cambios.append(f"{data.metros_cable:g} m de cable")
+
+    if data.lat is not None and data.lng is not None:
+        cliente.lat = data.lat
+        cliente.lng = data.lng
+        cambios.append("ubicación en el mapa")
 
     if not cambios:
         raise HTTPException(status_code=400, detail="No se envió ningún dato que registrar.")

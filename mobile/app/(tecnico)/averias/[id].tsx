@@ -4,13 +4,14 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   getAveria, getOnus, resolverAveria, getEvidenciasAveria, subirEvidenciaAveria,
-  getEvidenciaImageSource, Averia, Onu, Evidencia,
+  getEvidenciaImageSource, completarDatosInstalacion, Averia, Onu, Evidencia,
 } from '@/services/api';
 import { elegirFoto } from '@/services/fotos';
 import { COLORS } from '@/theme/colors';
 import { alerta } from '@/components/Aviso';
 import { SelectorOnu } from '@/components/SelectorOnu';
 import { CompletarFicha } from '@/components/CompletarFicha';
+import { UbicacionPickerModal } from '@/components/UbicacionPickerModal';
 
 function soloDigitos(s: string) { return s.replace(/\D/g, ''); }
 
@@ -54,6 +55,32 @@ export default function AveriaDetalleScreen() {
   const [onuViejaId, setOnuViejaId] = useState<number | null>(null);
   const [onuNuevaId, setOnuNuevaId] = useState<number | null>(null);
   const [fotosSolucion, setFotosSolucion] = useState<string[]>([]);
+  const [mapaAbierto, setMapaAbierto] = useState(false);
+  const [guardandoUbic, setGuardandoUbic] = useState(false);
+
+  /** Fija (o corrige) la ubicación de la casa del cliente. El técnico está
+   *  parado en la puerta, así que es el momento de dejarla apuntada: desde acá
+   *  mismo luego sale "Cómo llegar". El cliente migrado entró sin coordenadas
+   *  y esta es la única vía que tiene el técnico para registrarlas. */
+  async function guardarUbicacion(coords: { lat: number; lng: number }) {
+    if (!averia?.cliente_id) return;
+    setMapaAbierto(false);
+    setGuardandoUbic(true);
+    try {
+      await completarDatosInstalacion(averia.cliente_id, { lat: coords.lat, lng: coords.lng });
+      // Refresca la tarjeta en el acto: así aparece "Cómo llegar" sin recargar.
+      setAveria((prev) =>
+        prev && prev.cliente
+          ? { ...prev, cliente: { ...prev.cliente, lat: coords.lat, lng: coords.lng } }
+          : prev,
+      );
+      alerta('Ubicación guardada', 'Ya quedó marcada la casa en el mapa.');
+    } catch (e: any) {
+      alerta('No se pudo guardar', e?.message ?? 'Inténtalo de nuevo.');
+    } finally {
+      setGuardandoUbic(false);
+    }
+  }
 
   useEffect(() => {
     (async () => {
@@ -160,14 +187,34 @@ export default function AveriaDetalleScreen() {
               </View>
             )}
             {tieneUbicacion ? (
-              <TouchableOpacity style={[s.contactoBtnFull, s.btnMapa]} onPress={() => comoLlegar(lat!, lng!, averia.cliente!.nombre)}>
-                <Ionicons name="navigate" size={16} color={COLORS.white} />
-                <Text style={s.contactoBtnText}>Cómo llegar</Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity style={[s.contactoBtnFull, s.btnMapa]} onPress={() => comoLlegar(lat!, lng!, averia.cliente!.nombre)}>
+                  <Ionicons name="navigate" size={16} color={COLORS.white} />
+                  <Text style={s.contactoBtnText}>Cómo llegar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={s.ubicarLink} onPress={() => setMapaAbierto(true)} disabled={guardandoUbic}>
+                  <Ionicons name="pencil-outline" size={13} color={COLORS.mutedForeground} />
+                  <Text style={s.ubicarLinkText}>Corregir ubicación</Text>
+                </TouchableOpacity>
+              </>
             ) : (
-              <Text style={s.sinUbic}>
-                Sin ubicación en el mapa. Puedes ubicarla abajo en “Completar datos”.
-              </Text>
+              <>
+                <Text style={s.sinUbic}>
+                  Sin ubicación en el mapa. Márcala ahora que estás en la casa.
+                </Text>
+                <TouchableOpacity
+                  style={[s.contactoBtnFull, s.btnMapa, guardandoUbic && { opacity: 0.6 }]}
+                  onPress={() => setMapaAbierto(true)}
+                  disabled={guardandoUbic}
+                >
+                  {guardandoUbic ? <ActivityIndicator color={COLORS.white} /> : (
+                    <>
+                      <Ionicons name="location-outline" size={16} color={COLORS.white} />
+                      <Text style={s.contactoBtnText}>Ubicar la casa en el mapa</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </>
             )}
           </View>
         );
@@ -275,6 +322,17 @@ export default function AveriaDetalleScreen() {
           </TouchableOpacity>
         </>
       )}
+
+      <UbicacionPickerModal
+        visible={mapaAbierto}
+        coordsIniciales={
+          averia.cliente && averia.cliente.lat != null && averia.cliente.lng != null
+            ? { lat: averia.cliente.lat, lng: averia.cliente.lng }
+            : null
+        }
+        onCancel={() => setMapaAbierto(false)}
+        onConfirm={guardarUbicacion}
+      />
     </ScrollView>
   );
 }
@@ -295,6 +353,8 @@ const s = StyleSheet.create({
   btnMapa: { backgroundColor: COLORS.primary },
   contactoBtnText: { color: COLORS.white, fontWeight: '800', fontSize: 13 },
   sinUbic: { fontSize: 12, color: COLORS.mutedForeground, marginTop: 10, lineHeight: 17 },
+  ubicarLink: { flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  ubicarLinkText: { fontSize: 12, fontWeight: '700', color: COLORS.mutedForeground },
   sectionTitle: { fontSize: 11, fontWeight: '800', color: COLORS.dark, letterSpacing: 1.5, marginBottom: 10 },
   input: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14, color: COLORS.dark, marginBottom: 14 },
   textArea: { minHeight: 90, paddingTop: 12 },

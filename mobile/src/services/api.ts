@@ -280,6 +280,8 @@ export async function completarDatosInstalacion(
     codigo_precinto?: string | null;
     potencia_optica_dbm?: number | null;
     metros_cable?: number | null;
+    lat?: number | null;
+    lng?: number | null;
   },
 ): Promise<{ ok: boolean; faltan_datos: boolean; sin_fotos: boolean }> {
   return request(`/clientes/${clienteId}/datos-de-instalacion`, {

@@ -489,6 +489,11 @@ class ClienteDatosInstalacionRequest(BaseModel):
     codigo_precinto: Optional[str] = None
     potencia_optica_dbm: Optional[float] = None
     metros_cable: Optional[float] = None
+    # Ubicacion de la vivienda. Van las dos juntas o ninguna. Es sobre todo para
+    # el cliente migrado: entro sin coordenadas y el tecnico recien ve la casa el
+    # dia que va por una averia. Rango validado para no guardar basura.
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class ClienteActivarSatelitalRequest(BaseModel):
