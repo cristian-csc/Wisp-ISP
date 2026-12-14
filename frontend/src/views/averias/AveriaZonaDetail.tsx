@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { Icon } from '@iconify/react';
 import CardBox from 'src/components/shared/CardBox';
+import SectionCard from 'src/components/shared/SectionCard';
+import StatCard from 'src/components/shared/StatCard';
 import { Badge } from 'src/components/ui/badge';
 import { Button } from 'src/components/ui/button';
 import { Textarea } from 'src/components/ui/textarea';
@@ -33,12 +35,13 @@ import {
 } from 'src/components/shared/form';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from 'src/components/ui/tooltip';
 import ClienteSearchInput from 'src/components/apps/pagos/ClienteSearchInput';
-import { getZona, type Zona } from 'src/lib/zonas';
+import { getZona, listTecnicosZona, type Zona, type Tecnico } from 'src/lib/zonas';
 import { listCajasNap, type CajaNap } from 'src/lib/cajasnap';
 import { listUsuarios } from 'src/lib/usuarios';
 import { listOnus, type Onu } from 'src/lib/onus';
 import { listEvidenciasAveria, getEvidenciaBlobUrl, eliminarEvidencia, type Evidencia } from 'src/lib/evidencias';
 import { useCurrentUser } from 'src/lib/useCurrentUser';
+import { useRefrescoAlVolver } from 'src/lib/useRefrescoAlVolver';
 import type { Usuario } from 'src/lib/api';
 import type { ClienteListItem } from 'src/lib/clientes';
 import {
@@ -68,6 +71,12 @@ const ESTADO_BADGE: Record<Averia['estado'], string> = {
 
 const MOTIVOS_CLIENTE = ['Cambio de router', 'Conectores', 'Cable drop', 'Patchcord', 'Cambio de roseta'];
 const MOTIVOS_PLANTA = ['Sin potencia óptica', 'Caja dañada', 'Corte de troncal'];
+
+type FiltroTipo = 'todas' | 'cliente' | 'planta';
+type FiltroEstado = 'todas' | 'pendiente' | 'en_proceso' | 'resuelta';
+type Orden = 'reciente' | 'antigua';
+
+const esActiva = (a: Averia) => a.estado !== 'resuelta';
 
 /** Un dato del detalle. Si no hay valor, se dice — no se esconde la fila:
  *  saber que la potencia NO se midió también es información. */
@@ -126,7 +135,16 @@ const AveriaZonaDetail = () => {
   const [zona, setZona] = useState<Zona | null>(null);
   const [cajas, setCajas] = useState<CajaNap[]>([]);
   const [tecnicos, setTecnicos] = useState<Usuario[]>([]);
+  // Técnicos responsables de ESTA zona (Red → Zonas). Son los que ya ven las
+  // averías de la zona en su app automáticamente: aquí solo se muestran.
+  const [tecnicosZona, setTecnicosZona] = useState<Tecnico[]>([]);
   const [averias, setAverias] = useState<Averia[]>([]);
+
+  // Búsqueda y filtros de la tabla unificada.
+  const [search, setSearch] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todas');
+  const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>('todas');
+  const [orden, setOrden] = useState<Orden>('reciente');
 
   const [openCliente, setOpenCliente] = useState(false);
   const [clienteSel, setClienteSel] = useState<ClienteListItem | null>(null);
@@ -166,12 +184,69 @@ const AveriaZonaDetail = () => {
     getZona(zid).then(setZona);
     listCajasNap(zid).then(setCajas);
     listUsuarios().then((all) => setTecnicos(all.filter((u) => u.rol === 'tecnico'))).catch(() => setTecnicos([]));
+    listTecnicosZona(zid).then(setTecnicosZona).catch(() => setTecnicosZona([]));
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zid]);
 
-  const deClientes = averias.filter((a) => a.cliente_id);
-  const dePlanta = averias.filter((a) => a.caja_nap_id);
+  // El técnico abre y cierra averías desde el móvil: al volver a esta ventana
+  // conviene traer lo que haya pasado mientras.
+  useRefrescoAlVolver(reload);
+
+  // ── Indicadores (de los estados reales, sobre toda la zona) ──────────────
+  const activas = averias.filter(esActiva).length;
+  const totalClientes = averias.filter((a) => a.cliente_id).length;
+  const totalPlanta = averias.filter((a) => a.caja_nap_id).length;
+  const enProceso = averias.filter((a) => a.estado === 'en_proceso').length;
+  const pendientes = averias.filter((a) => a.estado === 'pendiente' || a.estado === 'asignada').length;
+  const resueltas = averias.filter((a) => a.estado === 'resuelta').length;
+
+  // ── Nombre del técnico responsable que se muestra en cada fila ───────────
+  const nombresZona = tecnicosZona.map((t) => t.nombre).join(', ');
+  function responsableDe(a: Averia): string | null {
+    // Si ya hay alguien atendiéndola (la tomó o fue reasignada), ese manda.
+    if (a.tecnico_asignado) return a.tecnico_asignado.nombre;
+    // Si no, el/los responsable(s) de la zona, que ya la ven en su app.
+    return nombresZona || null;
+  }
+
+  // ── Lista filtrada y ordenada ────────────────────────────────────────────
+  const averiasFiltradas = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let lista = averias.filter((a) => {
+      if (filtroTipo === 'cliente' && !a.cliente_id) return false;
+      if (filtroTipo === 'planta' && !a.caja_nap_id) return false;
+      if (filtroEstado === 'pendiente' && !(a.estado === 'pendiente' || a.estado === 'asignada')) return false;
+      if (filtroEstado === 'en_proceso' && a.estado !== 'en_proceso') return false;
+      if (filtroEstado === 'resuelta' && a.estado !== 'resuelta') return false;
+      if (q) {
+        const texto = [
+          a.cliente?.nombre,
+          a.caja_nap?.codigo,
+          a.motivo_reportado,
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!texto.includes(q)) return false;
+      }
+      return true;
+    });
+    lista = [...lista].sort((x, y) => {
+      // Las activas primero siempre; dentro de cada grupo, por fecha.
+      if (esActiva(x) !== esActiva(y)) return esActiva(x) ? -1 : 1;
+      const fx = new Date(x.fecha_reporte).getTime();
+      const fy = new Date(y.fecha_reporte).getTime();
+      return orden === 'reciente' ? fy - fx : fx - fy;
+    });
+    return lista;
+  }, [averias, search, filtroTipo, filtroEstado, orden, nombresZona]);
+
+  // Movimientos recientes para el panel lateral — son las averías reales de la
+  // zona ordenadas por fecha, no un historial aparte inventado.
+  const recientes = useMemo(
+    () => [...averias]
+      .sort((a, b) => new Date(b.fecha_reporte).getTime() - new Date(a.fecha_reporte).getTime())
+      .slice(0, 5),
+    [averias],
+  );
 
   async function handleCrearCliente(e: FormEvent) {
     e.preventDefault();
@@ -215,6 +290,13 @@ const AveriaZonaDetail = () => {
     setAsignando(null);
     setTecnicoSel('');
     reload();
+  }
+
+  function abrirReasignar(a: Averia) {
+    setAsignando(a);
+    // Preselecciona quien la atiende ahora, para que reasignar sea un cambio
+    // consciente y no partir de vacío.
+    setTecnicoSel(a.tecnico_asignado_id ? String(a.tecnico_asignado_id) : '');
   }
 
   async function handleIniciar(a: Averia) {
@@ -306,18 +388,8 @@ const AveriaZonaDetail = () => {
             </TooltipTrigger>
             <TooltipContent><p>Ver detalle</p></TooltipContent>
           </Tooltip>
-          {a.estado === 'pendiente' && puedeAsignar && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" onClick={() => setAsignando(a)}>
-                  <Icon icon="tabler:user-plus" height={18} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent><p>Asignar técnico</p></TooltipContent>
-            </Tooltip>
-          )}
-          {/* También en las pendientes: una avería sin dueño se la queda el
-              técnico que la empieza, sin pasar por una asignación previa. */}
+          {/* Una avería sin dueño se la queda el técnico que la empieza, sin
+              pasar por una asignación previa del administrador. */}
           {(a.estado === 'pendiente' || a.estado === 'asignada') && puedeOperar && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -338,6 +410,18 @@ const AveriaZonaDetail = () => {
                 </Button>
               </TooltipTrigger>
               <TooltipContent><p>Resolver</p></TooltipContent>
+            </Tooltip>
+          )}
+          {/* Reasignar es excepcional: enviar a otro técnico cuando el de la
+              zona no puede. No cambia los responsables de la zona. */}
+          {(a.estado === 'pendiente' || a.estado === 'asignada') && puedeAsignar && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" onClick={() => abrirReasignar(a)}>
+                  <Icon icon="tabler:user-share" height={18} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent><p>Reasignar / Solicitar apoyo</p></TooltipContent>
             </Tooltip>
           )}
           {a.estado !== 'resuelta' && puedeAsignar && (
@@ -367,101 +451,220 @@ const AveriaZonaDetail = () => {
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Cabecera con ruta de navegación */}
       <div className="flex items-center gap-3 flex-wrap">
         <Button variant="ghost" size="icon" onClick={() => navigate('/averias')}>
           <Icon icon="tabler:arrow-left" height={20} />
         </Button>
         <div className="min-w-0">
+          <nav className="flex items-center gap-1 text-xs text-muted-foreground">
+            <button type="button" className="hover:text-foreground" onClick={() => navigate('/averias')}>Averías</button>
+            <Icon icon="tabler:chevron-right" height={13} />
+            <span className="truncate text-foreground">{zona?.nombre ?? '…'}</span>
+          </nav>
           <h1 className="text-2xl truncate">{zona?.nombre ?? 'Cargando…'}</h1>
-          <p className="text-sm text-muted-foreground">Averías de esta zona</p>
+          <p className="text-sm text-muted-foreground">Gestión de averías de esta zona</p>
         </div>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           {puedeReportarPlanta && (
             <Button variant="outline" onClick={() => setOpenPlanta(true)}>
               <Icon icon="tabler:antenna" height={16} className="mr-1" />
-              Avería de planta externa
+              Nueva avería de planta externa
             </Button>
           )}
           <Button onClick={() => setOpenCliente(true)}>
             <Icon icon="tabler:user-exclamation" height={16} className="mr-1" />
-            Avería de cliente
+            Nueva avería de cliente
           </Button>
         </div>
       </div>
 
-      <CardBox>
-        <h3 className="text-sm font-semibold mb-3">Averías de clientes</h3>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Cliente</TableHead>
-              <TableHead>Motivo</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Reportada</TableHead>
-              <TableHead className="text-end">Acciones</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {deClientes.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} className="text-center py-6 text-muted-foreground">
-                  Sin averías de clientes en esta zona.
-                </TableCell>
-              </TableRow>
-            )}
-            {deClientes.map((a) => (
-              <TableRow key={a.id}>
-                <TableCell>
-                  <button
-                    type="button"
-                    className="text-sm text-primary hover:underline"
-                    onClick={() => navigate(`/clientes/${a.cliente_id}`)}
-                  >
-                    {a.cliente?.nombre ?? `#${a.cliente_id}`}
-                  </button>
-                </TableCell>
-                <TableCell className="max-w-xs truncate text-sm">{a.motivo_reportado}</TableCell>
-                <TableCell><Badge className={`${ESTADO_BADGE[a.estado]} rounded-md`}>{ESTADO_LABEL[a.estado]}</Badge></TableCell>
-                <TableCell className="text-sm text-muted-foreground">{new Date(a.fecha_reporte).toLocaleDateString('es-PE')}</TableCell>
-                <TableCell className="text-end"><AccionesRow a={a} /></TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      {/* Indicadores */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+        <StatCard icono="tabler:alert-triangle" etiqueta="Activas" valor={activas} />
+        <StatCard icono="tabler:user" etiqueta="De clientes" valor={totalClientes} />
+        <StatCard icono="tabler:antenna" etiqueta="De planta externa" valor={totalPlanta} />
+        <StatCard icono="tabler:progress" etiqueta="En proceso" valor={enProceso} />
+        <StatCard icono="tabler:circle-check" etiqueta="Resueltas" valor={resueltas} />
+      </div>
+
+      {/* Buscador y filtros */}
+      <CardBox className="p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-[12rem] flex-1">
+            <Icon
+              icon="tabler:search"
+              height={18}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="text"
+              className="pl-10"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por cliente, caja NAP o motivo…"
+            />
+          </div>
+          <Select value={filtroTipo} onValueChange={(v) => setFiltroTipo(v as FiltroTipo)}>
+            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todas">Todas</SelectItem>
+              <SelectItem value="cliente">Clientes</SelectItem>
+              <SelectItem value="planta">Planta externa</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={filtroEstado} onValueChange={(v) => setFiltroEstado(v as FiltroEstado)}>
+            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todas">Todos los estados</SelectItem>
+              <SelectItem value="pendiente">Pendientes</SelectItem>
+              <SelectItem value="en_proceso">En proceso</SelectItem>
+              <SelectItem value="resuelta">Resueltas</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={orden} onValueChange={(v) => setOrden(v as Orden)}>
+            <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="reciente">Más recientes</SelectItem>
+              <SelectItem value="antigua">Más antiguas</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </CardBox>
 
-      <CardBox>
-        <h3 className="text-sm font-semibold mb-3">Averías de planta externa</h3>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Caja NAP</TableHead>
-              <TableHead>Motivo</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Reportada</TableHead>
-              <TableHead className="text-end">Acciones</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {dePlanta.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} className="text-center py-6 text-muted-foreground">
-                  Sin averías de planta externa en esta zona.
-                </TableCell>
-              </TableRow>
+      {/* Tabla unificada + panel de resumen */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <div className="xl:col-span-2">
+          <SectionCard
+            titulo="Averías de la zona"
+            icono="tabler:list-check"
+            descripcion={`${averiasFiltradas.length} de ${averias.length} registros`}
+            sinRelleno
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-12">#</TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead>Cliente / Caja NAP</TableHead>
+                  <TableHead>Motivo</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Reportada</TableHead>
+                  <TableHead>Técnico responsable</TableHead>
+                  <TableHead className="text-end">Acciones</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {averiasFiltradas.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                      {averias.length === 0
+                        ? 'Esta zona no tiene averías registradas.'
+                        : 'Ninguna avería coincide con los filtros.'}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {averiasFiltradas.map((a) => {
+                  const responsable = responsableDe(a);
+                  return (
+                    <TableRow key={a.id}>
+                      <TableCell className="text-xs text-muted-foreground">#{a.id}</TableCell>
+                      <TableCell>
+                        {a.cliente_id ? (
+                          <Badge className="rounded-md bg-lightinfo text-info-text">Cliente</Badge>
+                        ) : (
+                          <Badge className="rounded-md bg-lightsecondary text-secondary">Planta</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {a.cliente_id ? (
+                          <button
+                            type="button"
+                            className="text-sm text-primary hover:underline"
+                            onClick={() => navigate(`/clientes/${a.cliente_id}`)}
+                          >
+                            {a.cliente?.nombre ?? `#${a.cliente_id}`}
+                          </button>
+                        ) : (
+                          <span className="text-sm font-medium">{a.caja_nap?.codigo ?? `#${a.caja_nap_id}`}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="max-w-xs truncate text-sm">{a.motivo_reportado}</TableCell>
+                      <TableCell><Badge className={`${ESTADO_BADGE[a.estado]} rounded-md`}>{ESTADO_LABEL[a.estado]}</Badge></TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                        {new Date(a.fecha_reporte).toLocaleDateString('es-PE')}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {responsable ?? (
+                          <span className="text-xs italic text-muted-foreground">Sin responsable configurado</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-end"><AccionesRow a={a} /></TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </SectionCard>
+        </div>
+
+        {/* Panel de resumen de la zona */}
+        <div className="flex flex-col gap-6">
+          <SectionCard titulo="Resumen de la zona" icono="tabler:chart-donut">
+            <div className="flex flex-col gap-3">
+              <ResumenFila etiqueta="Pendientes" valor={pendientes} color="bg-warning" />
+              <ResumenFila etiqueta="En proceso" valor={enProceso} color="bg-secondary" />
+              <ResumenFila etiqueta="Resueltas" valor={resueltas} color="bg-success" />
+              <div className="mt-1 flex items-center justify-between border-t border-ld pt-3 text-sm">
+                <span className="text-muted-foreground">Total de registros</span>
+                <span className="font-semibold">{averias.length}</span>
+              </div>
+            </div>
+          </SectionCard>
+
+          <SectionCard titulo="Técnicos de la zona" icono="tabler:users">
+            {tecnicosZona.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Sin responsable configurado. Asígnalo en Red → Zonas.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {tecnicosZona.map((t) => (
+                  <div key={t.id} className="flex items-center gap-2 text-sm">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-lightprimary">
+                      <Icon icon="tabler:user" height={14} className="text-primary" />
+                    </span>
+                    <span className="truncate">{t.nombre}</span>
+                  </div>
+                ))}
+              </div>
             )}
-            {dePlanta.map((a) => (
-              <TableRow key={a.id}>
-                <TableCell className="text-sm font-medium">{a.caja_nap?.codigo ?? `#${a.caja_nap_id}`}</TableCell>
-                <TableCell className="max-w-xs truncate text-sm">{a.motivo_reportado}</TableCell>
-                <TableCell><Badge className={`${ESTADO_BADGE[a.estado]} rounded-md`}>{ESTADO_LABEL[a.estado]}</Badge></TableCell>
-                <TableCell className="text-sm text-muted-foreground">{new Date(a.fecha_reporte).toLocaleDateString('es-PE')}</TableCell>
-                <TableCell className="text-end"><AccionesRow a={a} /></TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </CardBox>
+          </SectionCard>
+
+          <SectionCard titulo="Actividad reciente" icono="tabler:history">
+            {recientes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {recientes.map((a) => (
+                  <div key={a.id} className="flex items-start gap-2.5">
+                    <span className={`mt-1.5 size-2 shrink-0 rounded-full ${a.estado === 'resuelta' ? 'bg-success' : esActiva(a) ? 'bg-warning' : 'bg-muted'}`} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm">
+                        {a.cliente?.nombre ?? (a.caja_nap ? `Caja ${a.caja_nap.codigo}` : 'Planta externa')}
+                        <span className="text-muted-foreground"> · {ESTADO_LABEL[a.estado]}</span>
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {a.motivo_reportado} — {new Date(a.fecha_reporte).toLocaleDateString('es-PE')}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      </div>
 
       {/* Reportar avería de cliente */}
       <FormDialog
@@ -556,41 +759,57 @@ const AveriaZonaDetail = () => {
         </form>
       </FormDialog>
 
-      {/* Asignar técnico */}
+      {/* Reasignar / Solicitar apoyo */}
       <FormDialog
         open={!!asignando}
         onOpenChange={(o) => !o && setAsignando(null)}
-        title="Asignar técnico"
-        subtitle="Quién atenderá esta avería"
-        icon="tabler:tool"
+        title="Reasignar / Solicitar apoyo"
+        subtitle="Enviar esta avería a otro técnico"
+        icon="tabler:user-share"
         tone="primary"
         size="md"
         footer={
           <FormActions
             onCancel={() => setAsignando(null)}
-            submitLabel="Asignar"
+            submitLabel="Reasignar"
             submitIcon="tabler:user-check"
             onSubmit={handleAsignar}
             disabled={!tecnicoSel}
           />
         }
       >
-        <FormField label="Técnico" icon="tabler:tool">
-          <FieldIcon icon="tabler:tool">
-            <Select value={tecnicoSel} onValueChange={setTecnicoSel}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Selecciona un técnico" />
-              </SelectTrigger>
-              <SelectContent>
-                {tecnicos.map((t) => (
-                  <SelectItem key={t.id} value={String(t.id)}>
-                    {t.nombre}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FieldIcon>
-        </FormField>
+        <div className="flex flex-col gap-4">
+          <FormCallout>
+            Reasignar afecta <span className="font-medium">solo esta avería</span>. No cambia los
+            técnicos responsables de la zona.
+          </FormCallout>
+          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
+            <Dato
+              etiqueta="Responsable(s) de la zona"
+              valor={nombresZona || null}
+            />
+            <Dato
+              etiqueta="Atiende ahora"
+              valor={asignando?.tecnico_asignado?.nombre ?? null}
+            />
+          </div>
+          <FormField label="Enviar a" icon="tabler:tool">
+            <FieldIcon icon="tabler:tool">
+              <Select value={tecnicoSel} onValueChange={setTecnicoSel}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Selecciona un técnico" />
+                </SelectTrigger>
+                <SelectContent>
+                  {tecnicos.map((t) => (
+                    <SelectItem key={t.id} value={String(t.id)}>
+                      {t.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FieldIcon>
+          </FormField>
+        </div>
       </FormDialog>
 
       {/* Resolver */}
@@ -859,5 +1078,18 @@ const AveriaZonaDetail = () => {
     </div>
   );
 };
+
+/** Fila del resumen: etiqueta, puntito de color y cantidad. */
+function ResumenFila({ etiqueta, valor, color }: { etiqueta: string; valor: number; color: string }) {
+  return (
+    <div className="flex items-center justify-between text-sm">
+      <span className="flex items-center gap-2">
+        <span className={`size-2.5 rounded-full ${color}`} />
+        {etiqueta}
+      </span>
+      <span className="font-semibold">{valor}</span>
+    </div>
+  );
+}
 
 export default AveriaZonaDetail;

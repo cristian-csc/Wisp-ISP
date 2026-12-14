@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
-import { useRouter, Stack } from 'expo-router';
+import { useRouter, Stack, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { getAverias, iniciarAveria, Averia } from '@/services/api';
 import { TecnicoNav } from '@/components/TecnicoNav';
@@ -68,7 +68,10 @@ export default function AveriasScreen() {
     finally { setLoading(false); setRefreshing(false); }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  // Al entrar Y al volver a esta pantalla (p. ej. tras cerrar una avería o
+  // regresar de otra sección) se recarga, para ver al instante lo que el
+  // backend ya pone disponible por zona sin que nadie tenga que asignar nada.
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   async function iniciar(item: Averia) {
     try {
