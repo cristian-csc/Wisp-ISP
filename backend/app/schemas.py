@@ -926,6 +926,10 @@ class AveriaClienteOut(BaseModel):
     # de llegar. Pueden venir vacíos en clientes migrados con ficha incompleta.
     telefono: Optional[str] = None
     telefono_whatsapp: Optional[str] = None
+    # Coordenadas de la casa, para abrir la navegación ("Cómo llegar") hacia el
+    # cliente igual que en Órdenes. Vacías si todavía no se ubicó en el mapa.
+    lat: Optional[float] = None
+    lng: Optional[float] = None
     zona: Optional[ZonaMiniOut] = None
     class Config:
         from_attributes = True

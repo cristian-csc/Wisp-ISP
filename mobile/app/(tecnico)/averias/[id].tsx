@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Switch, Image, Linking } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Switch, Image, Linking, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -20,6 +20,21 @@ function waLink(num: string) {
   const d = soloDigitos(num);
   const full = d.length === 9 ? `51${d}` : d;
   return `https://wa.me/${full}`;
+}
+
+/** "Cómo llegar": abre la navegación con voz y flechas hacia la casa del
+ *  cliente, igual que en Órdenes. Son enlaces https, así que funcionan tenga o
+ *  no la app instalada. La ruta la guía la app de mapas, no nosotros. */
+function comoLlegar(lat: number, lng: number, nombre: string) {
+  const google = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+  const waze = `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+  const abrir = (url: string) =>
+    Linking.openURL(url).catch(() => Alert.alert('No se pudo abrir', 'Instala Google Maps o Waze para usar la navegación.'));
+  Alert.alert('Cómo llegar', `Navegar hasta la casa de ${nombre}`, [
+    { text: 'Google Maps', onPress: () => abrir(google) },
+    { text: 'Waze', onPress: () => abrir(waze) },
+    { text: 'Cancelar', style: 'cancel' },
+  ]);
 }
 
 export default function AveriaDetalleScreen() {
@@ -114,6 +129,9 @@ export default function AveriaDetalleScreen() {
         const telWhats = averia.cliente.telefono_whatsapp?.trim() || '';
         const paraLlamar = tel || telWhats;
         const paraWhatsapp = telWhats || tel;
+        const lat = averia.cliente.lat;
+        const lng = averia.cliente.lng;
+        const tieneUbicacion = lat != null && lng != null;
         return (
           <View style={s.card}>
             <Text style={s.cardTitle}>CLIENTE</Text>
@@ -140,6 +158,16 @@ export default function AveriaDetalleScreen() {
                   </TouchableOpacity>
                 )}
               </View>
+            )}
+            {tieneUbicacion ? (
+              <TouchableOpacity style={[s.contactoBtnFull, s.btnMapa]} onPress={() => comoLlegar(lat!, lng!, averia.cliente!.nombre)}>
+                <Ionicons name="navigate" size={16} color={COLORS.white} />
+                <Text style={s.contactoBtnText}>Cómo llegar</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={s.sinUbic}>
+                Sin ubicación en el mapa. Puedes ubicarla abajo en “Completar datos”.
+              </Text>
             )}
           </View>
         );
@@ -261,9 +289,12 @@ const s = StyleSheet.create({
   sinTel: { fontSize: 13, color: COLORS.warning, marginBottom: 4, lineHeight: 18 },
   contactoRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   contactoBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 10, paddingVertical: 10 },
+  contactoBtnFull: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 10, paddingVertical: 10, marginTop: 10 },
   btnLlamar: { backgroundColor: COLORS.dark },
   btnWhatsapp: { backgroundColor: COLORS.success },
+  btnMapa: { backgroundColor: COLORS.primary },
   contactoBtnText: { color: COLORS.white, fontWeight: '800', fontSize: 13 },
+  sinUbic: { fontSize: 12, color: COLORS.mutedForeground, marginTop: 10, lineHeight: 17 },
   sectionTitle: { fontSize: 11, fontWeight: '800', color: COLORS.dark, letterSpacing: 1.5, marginBottom: 10 },
   input: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14, color: COLORS.dark, marginBottom: 14 },
   textArea: { minHeight: 90, paddingTop: 12 },

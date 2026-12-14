@@ -566,7 +566,7 @@ export type Averia = {
   potencia_optica_dbm: number | null;
   fecha_reporte: string;
   fecha_atencion: string | null;
-  cliente: { id: number; nombre: string; dni: string | null; telefono: string | null; telefono_whatsapp: string | null; zona: { id: number; nombre: string } | null } | null;
+  cliente: { id: number; nombre: string; dni: string | null; telefono: string | null; telefono_whatsapp: string | null; lat: number | null; lng: number | null; zona: { id: number; nombre: string } | null } | null;
   caja_nap: { id: number; codigo: string; zona: { id: number; nombre: string } | null } | null;
 };
 
